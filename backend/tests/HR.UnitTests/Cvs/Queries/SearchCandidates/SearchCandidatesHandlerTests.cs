@@ -1,4 +1,7 @@
 using System;
+using System.Linq;
+using HR.Application.Common.Interfaces;
+using NSubstitute;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -15,6 +18,7 @@ public class SearchCandidatesHandlerTests : IDisposable
 {
     private readonly ApplicationDbContext _context;
     private readonly SearchCandidatesHandler _handler;
+    private readonly ICurrentUserService _currentUser;
 
     public SearchCandidatesHandlerTests()
     {
@@ -23,7 +27,8 @@ public class SearchCandidatesHandlerTests : IDisposable
             .Options;
 
         _context = new ApplicationDbContext(options);
-        _handler = new SearchCandidatesHandler(_context);
+        _currentUser = Substitute.For<ICurrentUserService>();
+        _handler = new SearchCandidatesHandler(_context, _currentUser);
     }
 
     public void Dispose()
@@ -55,11 +60,39 @@ public class SearchCandidatesHandlerTests : IDisposable
         await _context.SaveChangesAsync();
 
         // Act
-        var result = await _handler.Handle(new SearchCandidatesQuery(), CancellationToken.None);
+        var result = (await _handler.Handle(new SearchCandidatesQuery(), CancellationToken.None)).Items;
 
         // Assert
         result.Should().HaveCount(1);
         result[0].FullName.Should().Be("Public Dev");
+    }
+
+    [Fact]
+    public async Task Handle_ShouldHideContactUntilCompanyUnlocksCandidate()
+    {
+        // Arrange: NTD (user 100) thuộc công ty 1
+        _context.Employers.Add(new Employer { Id = 10, UserId = 100, CompanyId = 1 });
+        _context.Candidates.Add(new Candidate
+        {
+            Id = 30,
+            FullName = "Hidden Dev",
+            VisibilityStatus = CandidateVisibilityStatus.PUBLIC,
+            User = new User { Id = 30, FullName = "Hidden Dev", Email = "hidden@test.com" }
+        });
+        await _context.SaveChangesAsync();
+        _currentUser.UserId.Returns(100);
+
+        // Act / Assert: chưa mở khóa -> không lộ email
+        var locked = (await _handler.Handle(new SearchCandidatesQuery(), CancellationToken.None)).Items.Single(c => c.Id == 30);
+        locked.IsContactUnlocked.Should().BeFalse();
+        locked.Email.Should().BeNull();
+
+        // Sau khi công ty mở khóa -> thấy email
+        _context.CandidateContactUnlocks.Add(new CandidateContactUnlock { CompanyId = 1, CandidateId = 30, UnlockedAt = DateTime.Now });
+        await _context.SaveChangesAsync();
+        var unlocked = (await _handler.Handle(new SearchCandidatesQuery(), CancellationToken.None)).Items.Single(c => c.Id == 30);
+        unlocked.IsContactUnlocked.Should().BeTrue();
+        unlocked.Email.Should().Be("hidden@test.com");
     }
 
     [Fact]
@@ -87,10 +120,10 @@ public class SearchCandidatesHandlerTests : IDisposable
         await _context.SaveChangesAsync();
 
         // Act
-        var result = await _handler.Handle(
+        var result = (await _handler.Handle(
             new SearchCandidatesQuery(Skill: "React", Location: "Hà Nội"),
             CancellationToken.None
-        );
+        )).Items;
 
         // Assert
         result.Should().HaveCount(1);

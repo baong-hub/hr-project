@@ -7,7 +7,6 @@ public record GetUsersQuery(string? Keyword, int Page = 1, int PageSize = 20, in
 
 public record GetUserByIdQuery(int Id) : IRequest<UserDetailDto?>;
 
-public record GetUserPasswordQuery(int Id) : IRequest<string>;
 
 public record GetUserDirectPermissionsQuery(int UserId) : IRequest<List<UserDirectPermissionDto>>;
 

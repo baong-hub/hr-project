@@ -100,6 +100,10 @@ public class DeleteRoleCommandHandler(IApplicationDbContext context, ICurrentUse
         if (role.Name == "Super Admin")
             throw new ForbiddenException("ROLE_SYSTEM_PROTECTED");
 
+        // Chỉ chỉnh quyền của vai trò cấp THẤP hơn mình (không tự nâng quyền cho vai trò của chính mình)
+        if (!currentUserService.IsSuperAdmin && role.Level <= currentUserService.MinRoleLevel)
+            throw new ForbiddenException("ROLE_LEVEL_INVALID", "Bạn chỉ được phân quyền cho vai trò có cấp thấp hơn cấp của bạn.");
+
         if (role.UserRoles.Any())
             throw new ConflictException("ROLE_HAS_USERS", $"Vai trò đang có {role.UserRoles.Count} nhân viên. Không thể xóa.");
 
@@ -320,6 +324,10 @@ public class AssignUsersToRoleCommandHandler(IApplicationDbContext context, ICur
     {
         var role = await context.Roles.FirstOrDefaultAsync(r => r.Id == request.RoleId, cancellationToken)
             ?? throw new NotFoundException("ROLE_NOT_FOUND", "Không tìm thấy vai trò.");
+
+        // Không được gán người dùng (kể cả chính mình) vào vai trò cấp cao hơn cấp của mình (vd. Super Admin)
+        if (!currentUserService.IsSuperAdmin && role.Level < currentUserService.MinRoleLevel)
+            throw new ForbiddenException("ROLE_LEVEL_INVALID", "Bạn không có quyền gán người dùng vào vai trò có cấp cao hơn cấp của bạn.");
 
         var scope = currentUserService.GetDataScope("user-role:assign");
         

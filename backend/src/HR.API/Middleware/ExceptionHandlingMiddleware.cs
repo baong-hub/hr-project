@@ -148,6 +148,19 @@ public class ExceptionHandlingMiddleware
                 code = HttpStatusCode.Unauthorized;
                 result = ApiResponse<object>.Fail(unauthorizedException.Code, TranslateMessage(unauthorizedException.Message, lang));
                 break;
+            case UnauthorizedAccessException:
+                code = HttpStatusCode.Unauthorized;
+                result = ApiResponse<object>.Fail("UNAUTHORIZED", lang == "en" ? "Please sign in to continue." : "Vui lòng đăng nhập để tiếp tục.");
+                break;
+            // Vi phạm unique index (vd. bấm nộp hồ sơ 2 lần) / khóa ngoại: trả 409 thay vì 500
+            case Microsoft.EntityFrameworkCore.DbUpdateException { InnerException: MySqlConnector.MySqlException { ErrorCode: MySqlConnector.MySqlErrorCode.DuplicateKeyEntry } }:
+                code = HttpStatusCode.Conflict;
+                result = ApiResponse<object>.Fail("DUPLICATE_ENTRY", lang == "en" ? "This record already exists." : "Dữ liệu này đã tồn tại.");
+                break;
+            case Microsoft.EntityFrameworkCore.DbUpdateException { InnerException: MySqlConnector.MySqlException { ErrorCode: MySqlConnector.MySqlErrorCode.RowIsReferenced2 } }:
+                code = HttpStatusCode.Conflict;
+                result = ApiResponse<object>.Fail("RECORD_IN_USE", lang == "en" ? "This record is in use and cannot be deleted." : "Dữ liệu đang được sử dụng nên không thể xóa.");
+                break;
         }
 
         context.Response.ContentType = "application/json";

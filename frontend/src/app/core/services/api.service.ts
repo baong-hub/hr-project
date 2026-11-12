@@ -1,8 +1,9 @@
 import axios from 'axios';
 import { loadingService } from './loading.service';
-import { authService } from './auth.service';
+import { authService, normalizeUser } from './auth.service';
 import { toast } from './toast.service';
 import i18n from '../i18n/i18n';
+import { isPublicPath as checkPublicPath } from '../config/publicRoutes';
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -71,6 +72,30 @@ const getSuccessMessage = (response: any) => {
   return i18n.t('common.success');
 };
 
+// Single-flight: nhiều request cùng 401 chỉ gọi /auth/refresh một lần.
+// Dùng axios gốc (không qua `api`) để không lặp lại interceptor / toast.
+let refreshPromise: Promise<string | null> | null = null;
+const refreshAccessToken = (): Promise<string | null> => {
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .post('/api/v1/auth/refresh', { refreshToken: localStorage.getItem('refreshToken') })
+      .then((res) => {
+        const data = res.data?.data;
+        if (!res.data?.success || !data?.accessToken) return null;
+        localStorage.setItem('token', data.accessToken);
+        if (data.refreshToken) localStorage.setItem('refreshToken', data.refreshToken);
+        if (data.user) localStorage.setItem('user', JSON.stringify(normalizeUser(data.user)));
+        window.dispatchEvent(new Event('app-auth-changed'));
+        return data.accessToken as string;
+      })
+      .catch(() => null)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+};
+
 api.interceptors.response.use(
   (response) => {
     loadingService.stop();
@@ -82,36 +107,37 @@ api.interceptors.response.use(
       if (response.data?.success === false) {
         toast.error(getErrorMessage(response.data));
       } else if (!skipSuccessToast) {
-        toast.success(getSuccessMessage(response));
+        toast.genericSuccess(getSuccessMessage(response));
       }
     }
 
     return response;
   },
-  (error) => {
+  async (error) => {
     loadingService.stop();
     const skipErrorToast = error.config?.headers?.['X-Skip-Error-Toast'] === 'true' || (error.config as any)?.skipErrorToast;
     if (error.response) {
       if (error.response.status === 401) {
+        // Access token hết hạn: thử làm mới bằng refresh token rồi gửi lại request (mỗi request chỉ thử 1 lần)
+        const original = error.config;
+        const isAuthEndpoint = /\/auth\/(login|refresh|logout|google)/.test(original?.url || '');
+        if (original && !original._retried && !isAuthEndpoint && localStorage.getItem('refreshToken')) {
+          original._retried = true;
+          const newToken = await refreshAccessToken();
+          if (newToken) {
+            original.headers.Authorization = `Bearer ${newToken}`;
+            return api(original);
+          }
+        }
+
         const token = authService.getToken();
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
+        // Xóa sạch phiên cục bộ (trước đây còn sót refreshToken, workingSiteId, systemConfigs...)
+        ['token', 'refreshToken', 'user', 'workingSiteId', 'systemConfigs', 'subordinate_user_ids']
+          .forEach((key) => localStorage.removeItem(key));
         window.dispatchEvent(new Event('app-auth-changed'));
 
         const pathname = window.location.pathname;
-        const isPublicPath = 
-          pathname === '/' ||
-          pathname === '/jobs' ||
-          pathname.startsWith('/jobs/') ||
-          pathname === '/companies' ||
-          pathname.startsWith('/companies/') ||
-          pathname.startsWith('/company/') ||
-          pathname === '/pricing' ||
-          pathname === '/about' ||
-          pathname === '/contact' ||
-          pathname === '/privacy' ||
-          pathname === '/terms' ||
-          pathname.startsWith('/auth/');
+        const isPublicPath = checkPublicPath(pathname) || pathname.startsWith('/auth/');
 
         if (token && !isPublicPath && pathname !== '/auth/login' && pathname !== '/login') {
           window.location.href = `/auth/login?redirect=${encodeURIComponent(pathname + window.location.search)}`;

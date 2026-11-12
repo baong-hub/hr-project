@@ -165,6 +165,8 @@ public class CompanyConfiguration : IEntityTypeConfiguration<Company>
         builder.HasQueryFilter(x => x.DeletedAt == null);
 
         // Indexes
+        // Mã công ty duy nhất: trước đây seed SQL + seed EF chèn trùng (FPT x3...)
+        builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("uq_companies_code");
         builder.HasIndex(x => x.ProvinceCode).HasDatabaseName("idx_companies_province_code");
         builder.HasIndex(x => x.IndustryCode).HasDatabaseName("idx_companies_industry_code");
     }

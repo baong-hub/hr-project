@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, ChevronRight, FileText, PlusCircle } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowRight, ChevronRight, FileText, PlusCircle, ShieldCheck, Sparkles, TrendingUp, Zap, Flame } from 'lucide-react';
 import { SeoHead } from '../../shared/components/SeoHead';
 import { SearchBar } from '../../shared/components/search/SearchBar';
 import { JobCard } from '../../shared/components/cards/JobCard';
@@ -16,7 +16,8 @@ import {
   type ProvinceItem,
   type IndustryItem,
   STATIC_PROVINCES,
-  STATIC_INDUSTRIES
+  STATIC_INDUSTRIES,
+  canonicalIndustryCode
 } from '../../core/services/meta.service';
 import type { JobDto } from '../../core/models/job.model';
 import type { CompanyDto } from '../../core/models/company.model';
@@ -24,11 +25,26 @@ import styles from './LandingPage.module.scss';
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
   // Reference Data
   const [industries, setIndustries] = useState<IndustryItem[]>(STATIC_INDUSTRIES);
   const [provinces, setProvinces] = useState<ProvinceItem[]>(STATIC_PROVINCES);
   const [savedJobIds, setSavedJobIds] = useState<Set<number>>(new Set());
   const [sortAlphabetical, setSortAlphabetical] = useState(false);
+
+  // Active Search Filters
+  const [searchFilter, setSearchFilter] = useState<{
+    q: string;
+    industries: string[];
+    provinces: string[];
+    mode?: string;
+  }>({
+    q: searchParams.get('q') || searchParams.get('keyword') || searchParams.get('search') || '',
+    industries: (searchParams.get('industry') || searchParams.get('industries') || searchParams.get('category') || '').split(',').map(s => s.trim()).filter(Boolean),
+    provinces: (searchParams.get('province') || searchParams.get('provinces') || searchParams.get('location') || '').split(',').map(s => s.trim()).filter(Boolean),
+    mode: searchParams.get('mode') || searchParams.get('workMode') || undefined,
+  });
 
   // Real Counts
   const [totalJobs, setTotalJobs] = useState<number>(0);
@@ -40,6 +56,25 @@ export const LandingPage: React.FC = () => {
   const [featuredJobs, setFeaturedJobs] = useState<JobDto[]>([]);
   const [urgentJobs, setUrgentJobs] = useState<JobDto[]>([]);
 
+  // "Tìm nhiều": ngành đang có nhiều tin mở nhất (đếm theo categoryCode của các tin đã tải — cùng mã mà bộ lọc /jobs hiểu),
+  // thay vì 5 ngành đầu theo bảng chữ cái của danh mục tham chiếu
+  const popularIndustries = useMemo(() => {
+    const stats = new Map<string, { code: string; name: string; count: number }>();
+    const seen = new Set<number>();
+    for (const j of [...newestJobs, ...featuredJobs, ...urgentJobs]) {
+      if (seen.has(j.id) || !j.categoryCode) continue;
+      seen.add(j.id);
+      // Gộp mã cũ (IT, SALES...) vào mã ngành chuẩn để link /jobs?industry= khớp ô chọn ngành và ra đủ tin
+      const code = canonicalIndustryCode(j.categoryCode);
+      const name = industries.find((i) => i.code === code)?.name || j.category || code;
+      const cur = stats.get(code) ?? { code, name, count: 0 };
+      cur.count += 1;
+      stats.set(code, cur);
+    }
+    const ranked = [...stats.values()].sort((a, b) => b.count - a.count);
+    return (ranked.length > 0 ? ranked : industries).slice(0, 5);
+  }, [industries, newestJobs, featuredJobs, urgentJobs]);
+
   // Companies
   const [companies, setCompanies] = useState<CompanyDto[]>([]);
   const [failedCompanyLogos, setFailedCompanyLogos] = useState<Set<number>>(new Set());
@@ -48,48 +83,77 @@ export const LandingPage: React.FC = () => {
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [salarySample, setSalarySample] = useState<SalaryInsightsResult | null>(null);
 
+  // 1. Fetch metadata on mount
   useEffect(() => {
     let isMounted = true;
-
-    // 1. Fetch metadata & facets
     metaService.getIndustries().then((data) => {
       if (isMounted && data && data.length > 0) setIndustries(data);
     });
     metaService.getProvinces().then((data) => {
       if (isMounted && data && data.length > 0) setProvinces(data);
     });
+    return () => { isMounted = false; };
+  }, []);
 
-    // 2. Fetch Jobs for tabs
-    jobsService
-      .getJobs({ page: 1, pageSize: 8, sort: 'newest' })
-      .then((res) => {
-        if (isMounted && res.data?.success && res.data.data) {
-          const data = res.data.data;
-          setNewestJobs(data.items || []);
-          setTotalJobs(data.meta?.total || data.items?.length || 0);
-        }
-      })
-      .catch(() => {});
+  // 2. Fetch Jobs dynamically based on search filters
+  useEffect(() => {
+    let isMounted = true;
 
-    jobsService
-      .getJobs({ page: 1, pageSize: 8, isFeatured: true })
-      .then((res) => {
-        if (isMounted && res.data?.success && res.data.data) {
-          setFeaturedJobs(res.data.data.items || []);
-        }
-      })
-      .catch(() => {});
+    const fetchJobsForSort = (sort: 'newest' | 'featured' | 'urgent') => {
+      const params: Record<string, any> = {
+        page: 1,
+        pageSize: 8,
+        sort,
+        // Trang chủ luôn là bảng tin công khai (NTD/Admin đăng nhập không bị thay bằng tin của công ty mình)
+        view: 'public'
+      };
+      if (searchFilter.q.trim()) params.search = searchFilter.q.trim();
+      if (searchFilter.industries.length > 0) params.categories = searchFilter.industries.join(',');
+      if (searchFilter.provinces.length > 0) params.provinces = searchFilter.provinces.join(',');
+      if (searchFilter.mode) params.workMode = searchFilter.mode;
+      return jobsService.getJobs(params);
+    };
 
-    jobsService
-      .getJobs({ page: 1, pageSize: 8, isUrgent: true })
-      .then((res) => {
-        if (isMounted && res.data?.success && res.data.data) {
-          setUrgentJobs(res.data.data.items || []);
-        }
-      })
-      .catch(() => {});
+    // Debounce: gõ từ khóa không bắn 3 request cho mỗi phím
+    const timer = setTimeout(() => {
+      fetchJobsForSort('newest')
+        .then((res) => {
+          if (isMounted && res.data?.success && res.data.data) {
+            const data = res.data.data;
+            setNewestJobs(data.items || []);
+            setTotalJobs(data.meta?.total || data.items?.length || 0);
+          }
+        })
+        .catch(() => {});
 
-    // 3. Fetch Companies
+      fetchJobsForSort('featured')
+        .then((res) => {
+          if (isMounted && res.data?.success && res.data.data) {
+            setFeaturedJobs(res.data.data.items || []);
+          }
+        })
+        .catch(() => {});
+
+      fetchJobsForSort('urgent')
+        .then((res) => {
+          if (isMounted && res.data?.success && res.data.data) {
+            setUrgentJobs(res.data.data.items || []);
+          }
+        })
+        .catch(() => {});
+    }, 300);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+    };
+  }, [searchFilter]);
+
+  // 3. Fetch auxiliary data on mount
+  useEffect(() => {
+    let isMounted = true;
+
+    // Companies
     companiesService
       .getCompanies({ page: 1, pageSize: 8 })
       .then((res) => {
@@ -101,7 +165,7 @@ export const LandingPage: React.FC = () => {
       })
       .catch(() => {});
 
-    // 4. Fetch Articles
+    // Articles
     articlesService
       .getArticles({ page: 1, pageSize: 3, sortBy: 'newest' })
       .then((res) => {
@@ -111,7 +175,7 @@ export const LandingPage: React.FC = () => {
       })
       .catch(() => {});
 
-    // 5. Fetch Salary Insights sample
+    // Salary Insights
     salaryInsightsService
       .getSalaryInsights('cong-nghe-thong-tin')
       .then((res) => {
@@ -121,8 +185,9 @@ export const LandingPage: React.FC = () => {
       })
       .catch(() => {});
 
-    // Fetch saved jobs for candidate
-    if (authService.isAuthenticated()) {
+    // Việc đã lưu: chỉ ứng viên có (API /jobs/saved trả 403 với NTD/Admin => từng hiện toast "Có lỗi xảy ra")
+    const savedRoles: string[] = authService.getUser()?.roles ?? [];
+    if (authService.isAuthenticated() && !savedRoles.includes('Nhà tuyển dụng') && !savedRoles.includes('Super Admin')) {
       savedJobService.getSavedJobs({ page: 1, pageSize: 200 })
         .then((res) => {
           if (res.data?.success && res.data.data?.items) {
@@ -137,11 +202,42 @@ export const LandingPage: React.FC = () => {
     };
   }, []);
 
+  // CTA theo vai trò: tránh đưa người dùng sai vai trò vào route bị chặn rồi bị đá về trang chủ không lời giải thích
+  const userRoles: string[] = authService.getUser()?.roles ?? [];
+  const isEmployerUser = userRoles.includes('Nhà tuyển dụng') || userRoles.includes('Super Admin');
+
+  const handleCreateCv = () => {
+    if (!authService.isAuthenticated()) {
+      toast.info('Vui lòng đăng nhập tài khoản ứng viên để tạo và quản lý CV.');
+      navigate('/auth/login?redirect=%2Fcvs');
+    } else if (isEmployerUser) {
+      toast.info('Tạo CV dành cho tài khoản ứng viên. Bạn đang đăng nhập bằng tài khoản nhà tuyển dụng.');
+    } else {
+      navigate('/cvs');
+    }
+  };
+
+  const handlePostJob = () => {
+    if (!authService.isAuthenticated()) {
+      toast.info('Vui lòng đăng nhập tài khoản nhà tuyển dụng để đăng tin.');
+      navigate('/auth/login?redirect=%2Femployer%2Fjobs%2Fnew');
+    } else if (!isEmployerUser) {
+      toast.info('Đăng tin dành cho tài khoản nhà tuyển dụng. Vui lòng đăng ký tài khoản doanh nghiệp.');
+      navigate('/auth/register/employer');
+    } else {
+      navigate('/employer/jobs/new');
+    }
+  };
+
   const handleToggleSaveJob = async (jobId: number, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!authService.isAuthenticated()) {
       toast.info('Vui lòng đăng nhập để lưu việc làm yêu thích.');
       navigate(`/auth/login?redirect=${encodeURIComponent('/jobs/' + jobId)}`);
+      return;
+    }
+    if (isEmployerUser) {
+      toast.info('Lưu việc làm dành cho tài khoản ứng viên.');
       return;
     }
 
@@ -213,13 +309,25 @@ export const LandingPage: React.FC = () => {
             </p>
           </div>
 
-          <SearchBar />
+          <SearchBar
+            onSearch={(params) => {
+              setSearchFilter(params);
+              const next = new URLSearchParams();
+              if (params.q) next.set('q', params.q);
+              if (params.industries.length > 0) next.set('industry', params.industries.join(','));
+              if (params.provinces.length > 0) next.set('province', params.provinces.join(','));
+              if (params.mode) next.set('mode', params.mode);
+              navigate(`/jobs?${next.toString()}`);
+            }}
+            onChangeParams={(params) => setSearchFilter(params)}
+            autoSyncUrl={false}
+          />
 
           <div className={styles.searchMetaRow}>
             {/* Dòng gợi ý tìm nhiều */}
             <div className={styles.popularTags}>
               <span className={styles.popularLabel}>Tìm nhiều:</span>
-              {industries.slice(0, 5).map((ind) => (
+              {popularIndustries.map((ind) => (
                 <Link
                   key={ind.code}
                   to={`/jobs?industry=${encodeURIComponent(ind.code)}`}
@@ -230,10 +338,10 @@ export const LandingPage: React.FC = () => {
               ))}
             </div>
 
-            {/* Dòng số thật (chỉ hiện khi có ít nhất 20 việc) */}
-            {totalJobs >= 20 && (
+            {/* Dòng số thật */}
+            {totalJobs > 0 && (
               <div className={styles.statsNote}>
-                Đang có <strong>{totalJobs.toLocaleString()}</strong> việc làm từ{' '}
+                Đang có <strong>{totalJobs.toLocaleString()}</strong> việc làm phù hợp từ{' '}
                 <strong>{totalCompanies > 0 ? totalCompanies.toLocaleString() : 'hàng trăm'}</strong> công ty.
               </div>
             )}
@@ -257,48 +365,61 @@ export const LandingPage: React.FC = () => {
                 className={`${styles.tabBtn} ${activeTab === 'newest' ? styles.tabActive : ''}`}
                 onClick={() => setActiveTab('newest')}
               >
-                Mới nhất
+                Mới nhất {newestJobs.length > 0 ? `(${newestJobs.length})` : ''}
               </button>
 
-              {featuredJobs.length > 0 && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'featured'}
-                  className={`${styles.tabBtn} ${activeTab === 'featured' ? styles.tabActive : ''}`}
-                  onClick={() => setActiveTab('featured')}
-                >
-                  Nổi bật ({featuredJobs.length})
-                </button>
-              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'featured'}
+                className={`${styles.tabBtn} ${activeTab === 'featured' ? styles.tabActive : ''}`}
+                onClick={() => setActiveTab('featured')}
+              >
+                Nổi bật ({featuredJobs.length})
+              </button>
 
-              {urgentJobs.length > 0 && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'urgent'}
-                  className={`${styles.tabBtn} ${activeTab === 'urgent' ? styles.tabActive : ''}`}
-                  onClick={() => setActiveTab('urgent')}
-                >
-                  Tuyển gấp ({urgentJobs.length})
-                </button>
-              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'urgent'}
+                className={`${styles.tabBtn} ${activeTab === 'urgent' ? styles.tabActive : ''}`}
+                onClick={() => setActiveTab('urgent')}
+              >
+                Tuyển gấp ({urgentJobs.length})
+              </button>
             </div>
           </div>
 
           <div className={styles.jobsGrid}>
-            {currentJobs.map((job) => (
-              <JobCard
-                key={job.id}
-                job={job}
-                isSaved={savedJobIds.has(job.id)}
-                onToggleSave={handleToggleSaveJob}
-              />
-            ))}
+            {currentJobs.length === 0 ? (
+              <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '36px 16px', backgroundColor: 'var(--color-bg-card, #ffffff)', borderRadius: '8px', border: '1px solid var(--color-border-default, #e5e7eb)' }}>
+                <p style={{ color: 'var(--color-text-secondary, #4b5563)', margin: 0, fontSize: '0.9375rem' }}>
+                  Không tìm thấy việc làm phù hợp với từ khóa hoặc bộ lọc đã chọn.
+                </p>
+              </div>
+            ) : (
+              currentJobs.map((job) => (
+                <JobCard
+                  key={job.id}
+                  job={job}
+                  isSaved={savedJobIds.has(job.id)}
+                  onToggleSave={handleToggleSaveJob}
+                />
+              ))
+            )}
           </div>
 
           <div className={styles.sectionFooter}>
-            <Link to="/jobs" className={styles.viewAllBtn}>
+            <Link
+              to={`/jobs?${new URLSearchParams({
+                ...(searchFilter.q ? { q: searchFilter.q } : {}),
+                ...(searchFilter.industries.length > 0 ? { industry: searchFilter.industries.join(',') } : {}),
+                ...(searchFilter.provinces.length > 0 ? { province: searchFilter.provinces.join(',') } : {}),
+                ...(searchFilter.mode ? { mode: searchFilter.mode } : {}),
+                sort: activeTab
+              }).toString()}`}
+              className={styles.viewAllBtn}
+            >
               Xem tất cả việc làm <ArrowRight size={14} />
             </Link>
           </div>
@@ -436,14 +557,7 @@ export const LandingPage: React.FC = () => {
                 <button
                   type="button"
                   className={styles.dualColBtnSecondary}
-                  onClick={() => {
-                    if (!authService.isAuthenticated()) {
-                      toast.info('Vui lòng đăng nhập tài khoản ứng viên để tạo và quản lý CV.');
-                      navigate('/auth/login?redirect=%2Fcvs');
-                    } else {
-                      navigate('/cvs');
-                    }
-                  }}
+                  onClick={handleCreateCv}
                   style={{ cursor: 'pointer' }}
                 >
                   <FileText size={15} /> Tạo CV ngay
@@ -467,14 +581,7 @@ export const LandingPage: React.FC = () => {
                 <button
                   type="button"
                   className={styles.dualColBtn}
-                  onClick={() => {
-                    if (!authService.isAuthenticated()) {
-                      toast.info('Vui lòng đăng nhập tài khoản nhà tuyển dụng để đăng tin.');
-                      navigate('/auth/login?redirect=%2Femployer%2Fjobs%2Fnew');
-                    } else {
-                      navigate('/employer/jobs/new');
-                    }
-                  }}
+                  onClick={handlePostJob}
                   style={{ cursor: 'pointer' }}
                 >
                   <PlusCircle size={15} /> Đăng tin ngay
@@ -543,7 +650,79 @@ export const LandingPage: React.FC = () => {
         </section>
       )}
 
-      {/* 8. Dải nhà tuyển dụng */}
+      {/* 8. Giá trị hệ sinh thái & Từ khóa xu hướng (Section riêng nằm trên Xem bảng giá dịch vụ) */}
+      <section className={styles.valuePillarsSection}>
+        <div className="container-public">
+          <div className={styles.pillarsGrid}>
+            <div className={styles.pillarCard}>
+              <div className={styles.pillarIconBox}>
+                <Sparkles size={20} />
+              </div>
+              <h4 className={styles.pillarTitle}>AI So Khớp Nhanh Chóng</h4>
+              <p className={styles.pillarDesc}>
+                Tự động chấm điểm và so khớp kỹ năng giữa hồ sơ ứng viên và yêu cầu tuyển dụng với độ chính xác cao.
+              </p>
+            </div>
+            <div className={styles.pillarCard}>
+              <div className={styles.pillarIconBox}>
+                <ShieldCheck size={20} />
+              </div>
+              <h4 className={styles.pillarTitle}>Doanh Nghiệp Đã Xác Thực</h4>
+              <p className={styles.pillarDesc}>
+                Tin tuyển dụng được chấm điểm rủi ro và kiểm duyệt trước khi hiển thị; doanh nghiệp đã xác thực có huy hiệu riêng.
+              </p>
+            </div>
+            <div className={styles.pillarCard}>
+              <div className={styles.pillarIconBox}>
+                <TrendingUp size={20} />
+              </div>
+              <h4 className={styles.pillarTitle}>Thị Trường Lương Minh Bạch</h4>
+              <p className={styles.pillarDesc}>
+                Mức lương tổng hợp từ các tin tuyển dụng đang mở trên nền tảng, giúp bạn nắm bắt mức thu nhập xứng đáng.
+              </p>
+            </div>
+            <div className={styles.pillarCard}>
+              <div className={styles.pillarIconBox}>
+                <Zap size={20} />
+              </div>
+              <h4 className={styles.pillarTitle}>Quy Trình Ứng Tuyển 1-Chạm</h4>
+              <p className={styles.pillarDesc}>
+                Nộp hồ sơ trực tiếp tới nhà tuyển dụng, nhận phản hồi trạng thái hồ sơ theo thời gian thực.
+              </p>
+            </div>
+          </div>
+
+          <div className={styles.trendingStrip}>
+            <span className={styles.trendingLabel}>
+              <Flame size={15} color="#f97316" /> Từ khóa xu hướng:
+            </span>
+            <div className={styles.trendingTagsList}>
+              {[
+                { label: 'ReactJS', query: 'React' },
+                { label: 'Node.js', query: 'Node' },
+                { label: 'Java', query: 'Java' },
+                { label: 'Python / AI', query: 'Python' },
+                { label: 'Frontend Developer', query: 'Frontend' },
+                { label: 'Marketing Online', query: 'Marketing' },
+                { label: 'Kế toán tổng hợp', query: 'Kế toán' },
+                { label: 'Nhân viên kinh doanh', query: 'Kinh doanh' },
+                { label: 'Chuyên viên Nhân sự', query: 'HR' },
+                { label: 'Việc làm Remote', query: 'Remote' },
+              ].map((item, idx) => (
+                <Link
+                  key={idx}
+                  to={`/jobs?q=${encodeURIComponent(item.query)}`}
+                  className={styles.trendingTag}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 9. Dải nhà tuyển dụng (Xem bảng giá dịch vụ) nằm NGAY TRÊN Footer xanh đậm */}
       <section className={styles.employerStrip}>
         <div className="container-public">
           <div className={styles.employerStripContainer}>

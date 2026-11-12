@@ -39,7 +39,7 @@ public class GetUsersQueryHandler(IApplicationDbContext context, ICurrentUserSer
 
         if (!string.IsNullOrWhiteSpace(request.Keyword))
         {
-            var keyword = request.Keyword.ToLower();
+            var keyword = request.Keyword.Trim().ToLower();
             query = query.Where(x => 
                 x.Username.ToLower().Contains(keyword) || 
                 (x.FullName != null && x.FullName.ToLower().Contains(keyword)) ||
@@ -48,13 +48,16 @@ public class GetUsersQueryHandler(IApplicationDbContext context, ICurrentUserSer
         }
 
         var total = await query.CountAsync(cancellationToken);
+        // Chặn page/pageSize không hợp lệ (page=0 làm Skip âm => lỗi 500; pageSize quá lớn kéo cả bảng)
+        var page = request.Page > 0 ? request.Page : 1;
+        var pageSize = request.PageSize > 0 ? Math.Min(request.PageSize, 200) : 20;
         
         var rawItems = await query
             .Include(u => u.UserRoles)
                 .ThenInclude(ur => ur.Role)
             .OrderByDescending(x => x.CreatedAt)
-            .Skip((request.Page - 1) * request.PageSize)
-            .Take(request.PageSize)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync(cancellationToken);
 
         var userIds = rawItems.Select(x => x.Id).ToList();
@@ -75,7 +78,7 @@ public class GetUsersQueryHandler(IApplicationDbContext context, ICurrentUserSer
         return new PagedResult<UserListItemDto>
         {
             Items = items,
-            Meta = new PagingMeta { Page = request.Page, PageSize = request.PageSize, Total = total }
+            Meta = new PagingMeta { Page = page, PageSize = pageSize, Total = total }
         };
     }
 }
@@ -119,25 +122,5 @@ public class GetUserDirectPermissionsQueryHandler(IApplicationDbContext context)
     }
 }
 
-public class GetUserPasswordQueryHandler(IApplicationDbContext context, IEncryptionService encryptionService) : IRequestHandler<GetUserPasswordQuery, string>
-{
-    public async Task<string> Handle(GetUserPasswordQuery request, CancellationToken cancellationToken)
-    {
-        var user = await context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == request.Id, cancellationToken)
-            ?? throw new NotFoundException("USER_NOT_FOUND", "Không tìm thấy tài khoản.");
-
-        var encryptedData = await context.EncryptedData
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.ModuleName == "user" && x.EntityId == user.Id && x.FieldName == "password", cancellationToken);
-
-        if (encryptedData != null)
-        {
-            return encryptionService.Decrypt(encryptedData.EncryptedValue);
-        }
-
-        // Chưa có dữ liệu mật khẩu đã mã hóa (tài khoản tạo trước khi có tính năng này)
-        return string.Empty;
-    }
-}
 
 

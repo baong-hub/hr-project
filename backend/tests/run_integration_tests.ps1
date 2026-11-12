@@ -30,8 +30,9 @@ if (-not $dockerRunning) {
     Write-Host "  2. Chờ Docker Desktop báo trạng thái 'Engine running'." -ForegroundColor White
     Write-Host "  3. Chạy lại script này hoặc lệnh: dotnet test tests/HR.IntegrationTests" -ForegroundColor White
     Write-Host ""
-    Write-Host "Lưu ý: Bộ Unit Tests độc lập (HR.UnitTests - 49 test cases) không cần Docker và luôn pass 100%." -ForegroundColor Green
-    exit 0
+    Write-Host "Lưu ý: Bộ Unit Tests độc lập (HR.UnitTests) không cần Docker: dotnet test tests/HR.UnitTests" -ForegroundColor Green
+    # Exit khác 0: không để CI/người chạy hiểu nhầm là integration tests đã pass
+    exit 1
 }
 
 Write-Host "[2/2] Docker đang hoạt động tốt. Tiến hành chạy bộ Integration Tests..." -ForegroundColor Green

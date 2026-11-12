@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Exceptions;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Domain.Entities;
 using HR.Domain.Enums;
@@ -57,7 +58,8 @@ public class InviteCandidateToJobCommandHandler : IRequestHandler<InviteCandidat
             .Include(j => j.Company)
             .FirstOrDefaultAsync(j => j.Id == request.JobId, cancellationToken);
 
-        if (job == null)
+        // Chỉ được mời ứng viên vào tin của chính công ty mình (chống mạo danh công ty khác gửi email/tin nhắn)
+        if (job == null || !await _context.IsCompanyRecruiterAsync(_currentUserService, job.CompanyId, cancellationToken))
         {
             throw new NotFoundException("JOB_NOT_FOUND", "Tin tuyển dụng không tồn tại.");
         }

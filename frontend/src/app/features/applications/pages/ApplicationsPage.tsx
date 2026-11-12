@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Calendar, FileText, Send, X, RotateCcw, Building, MessageSquare, Sparkles 
@@ -18,7 +18,9 @@ const KANBAN_STAGES = [
   { key: 'INTERVIEW', label: 'Phỏng vấn', className: styles.columnInterview },
   { key: 'OFFER', label: 'Đề nghị (Offer)', className: styles.columnOffer },
   { key: 'HIRED', label: 'Đã nhận việc (Hired)', className: styles.columnHired },
-  { key: 'REJECTED', label: 'Từ chối (Rejected)', className: styles.columnRejected }
+  { key: 'REJECTED', label: 'Từ chối (Rejected)', className: styles.columnRejected },
+  // Ứng viên tự rút đơn: chỉ để xem (không kéo thả)
+  { key: 'WITHDRAWN', label: 'Đã rút đơn', className: styles.columnWithdrawn }
 ];
 
 export const ApplicationsPage: React.FC = () => {
@@ -53,7 +55,8 @@ export const ApplicationsPage: React.FC = () => {
   const fetchJobs = async () => {
     if (isCandidate) return;
     try {
-      const res = await jobsService.getJobs();
+      // Lấy đủ tin của công ty cho bộ lọc (mặc định API chỉ trả trang đầu)
+      const res = await jobsService.getJobs({ pageSize: 100 });
       if (res.data?.success && res.data.data) {
         setJobs(res.data.data.items || []);
       }
@@ -63,21 +66,26 @@ export const ApplicationsPage: React.FC = () => {
   };
 
   // Fetch Applications
+  // Bỏ qua response cũ khi đổi tin tuyển dụng liên tục
+  const fetchSeqRef = useRef(0);
   const fetchApplications = async (jobId?: number) => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
       const params: any = {};
       if (jobId) params.jobId = jobId;
       const res = await applicationsService.getApplications(params);
+      if (seq !== fetchSeqRef.current) return;
       if (res.data?.success) {
-        const items = res.data.data?.items || (res.data.data as any) || [];
-        setApplications(items);
+        const raw: any = res.data.data;
+        setApplications(Array.isArray(raw) ? raw : raw?.items || []);
       }
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       console.error(err);
       toast.error('Lỗi khi tải danh sách ứng viên.');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   };
 
@@ -108,8 +116,9 @@ export const ApplicationsPage: React.FC = () => {
   const handleOpenChat = async (app: any) => {
     try {
       const res = await messagesService.getOrCreateDirectConversation(app.candidateId);
-      if (res.data?.success && res.data.data?.id) {
-        navigate(`/messages?conversationId=${res.data.data.id}`);
+      const conversationId = res.data?.data?.conversationId;
+      if (res.data?.success && conversationId) {
+        navigate(`/messages?conversationId=${conversationId}`);
       } else {
         navigate('/messages');
       }
@@ -146,6 +155,10 @@ export const ApplicationsPage: React.FC = () => {
     const id = parseInt(appId, 10);
     const targetApp = applications.find(a => a.id === id);
     if (!targetApp || targetApp.status.toUpperCase() === targetStageKey) return;
+    if (targetStageKey === 'WITHDRAWN' || targetApp.status.toUpperCase() === 'WITHDRAWN') {
+      toast.info('Hồ sơ đã rút / chỉ ứng viên mới có thể rút hồ sơ.');
+      return;
+    }
 
     // Optimistic UI update
     setApplications(prev => prev.map(a => a.id === id ? { ...a, status: targetStageKey } : a));

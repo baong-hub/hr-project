@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Interfaces;
+using HR.Application.Jobs.Common;
 using HR.Application.SalaryInsights.Dtos;
 using HR.Domain.Enums;
 using MediatR;
@@ -16,8 +17,41 @@ public record GetSalaryInsightsQuery(
     string? Location = null
 ) : IRequest<SalaryInsightsResultDto>;
 
+/// <summary>
+/// Báo cáo lương tính 100% từ tin tuyển dụng thật trên hệ thống (12 tháng gần nhất, có công bố mức lương).
+/// Không còn số liệu "chuẩn thị trường" chèn thêm hay số tin cố định: thiếu dữ liệu thì trả số mẫu thật để
+/// giao diện hiển thị "chưa đủ dữ liệu".
+/// </summary>
 public class GetSalaryInsightsHandler : IRequestHandler<GetSalaryInsightsQuery, SalaryInsightsResultDto>
 {
+    // Tin đã từng được công bố (đang đăng, đã hết hạn, đã đóng, tạm dừng) đều là dữ liệu thị trường hợp lệ
+    private static readonly List<JobStatus> MarketStatuses = [JobStatus.PUBLISHED, JobStatus.EXPIRED, JobStatus.CLOSED, JobStatus.PAUSED];
+
+    private static readonly (string Title, int MinYears, int MaxYears)[] LevelBuckets =
+    [
+        ("Intern / Fresher (< 1 năm)", 0, 0),
+        ("Junior (1 - 2 năm)", 1, 2),
+        ("Middle (3 - 4 năm)", 3, 4),
+        ("Senior (5 - 7 năm)", 5, 7),
+        ("Lead / Manager (> 7 năm)", 8, 99),
+    ];
+
+    private static readonly (string Skill, string[] Keywords)[] SkillKeywords =
+    [
+        ("AI / Machine Learning", ["machine learning", " ai ", "llm", "deep learning"]),
+        ("DevOps / Cloud", ["devops", "kubernetes", "docker", "aws", "azure", "gcp"]),
+        ("React / Frontend", ["react", "next.js", "vue", "angular", "frontend"]),
+        (".NET / C#", [".net", "c#", "asp.net"]),
+        ("Java / Spring", ["java", "spring"]),
+        ("Python", ["python", "django", "fastapi"]),
+        ("Node.js", ["node.js", "nodejs", "nestjs"]),
+        ("Golang", ["golang", " go "]),
+        ("Mobile (Flutter / React Native)", ["flutter", "react native", "android", "ios"]),
+        ("Data / SQL", ["sql", "data analyst", "power bi", "data engineer"]),
+        ("Marketing / SEO", ["marketing", "seo", "content"]),
+        ("Sales / Kinh doanh", ["sales", "kinh doanh", "bán hàng"]),
+    ];
+
     private readonly IApplicationDbContext _context;
 
     public GetSalaryInsightsHandler(IApplicationDbContext context)
@@ -27,112 +61,119 @@ public class GetSalaryInsightsHandler : IRequestHandler<GetSalaryInsightsQuery, 
 
     public async Task<SalaryInsightsResultDto> Handle(GetSalaryInsightsQuery request, CancellationToken cancellationToken)
     {
-        var categoryFilter = request.Category?.Trim();
-        var locationFilter = request.Location?.Trim();
+        var categoryFilter = NormalizeFilter(request.Category);
+        var locationFilter = NormalizeFilter(request.Location);
+        var since = DateTime.Now.AddMonths(-12);
 
         var query = _context.Jobs
             .AsNoTracking()
-            .Where(j => j.DeletedAt == null && j.Status == JobStatus.PUBLISHED);
+            .Where(j => j.DeletedAt == null && MarketStatuses.Contains(j.Status) && j.CreatedAt >= since);
 
-        if (!string.IsNullOrWhiteSpace(categoryFilter) && categoryFilter.ToLower() != "all" && categoryFilter.ToLower() != "tất cả")
-        {
-            query = query.Where(j => j.Category != null && j.Category.ToLower().Contains(categoryFilter.ToLower()));
-        }
-
-        if (!string.IsNullOrWhiteSpace(locationFilter) && locationFilter.ToLower() != "all" && locationFilter.ToLower() != "toàn quốc")
-        {
-            var loc = locationFilter.ToLower();
-            query = query.Where(j => (j.City != null && j.City.ToLower().Contains(loc)) || (j.District != null && j.District.ToLower().Contains(loc)));
-        }
+        // Cùng bộ lọc ngành / tỉnh với trang việc làm: nhận mã (slug) hoặc tên
+        query = JobFilteringHelper.ApplyCommonFilters(query,
+            search: null, q: null,
+            provinces: locationFilter, province: null, city: null,
+            categories: categoryFilter, category: null, industry: null,
+            workMode: null, mode: null, employmentType: null, type: null,
+            experienceLevel: null, level: null, salaryFrom: null, salaryTo: null, salary: null,
+            postedWithinDays: null, posted: null, isFeatured: null, isUrgent: null, now: DateTime.Now);
 
         var jobs = await query
-            .Select(j => new
-            {
-                j.Id,
-                j.Title,
-                j.Category,
-                j.ExperienceLevel,
-                j.SalaryFrom,
-                j.SalaryTo,
-                j.SalaryType,
-                j.City,
-                j.District
-            })
+            .Where(j => j.SalaryFrom != null || j.SalaryTo != null)
+            .Select(j => new { j.Title, j.Category, j.ExperienceLevel, j.ExperienceYearsMin, j.SalaryFrom, j.SalaryTo, j.Requirements })
             .ToListAsync(cancellationToken);
 
-        // Normalize salaries into Million VND
-        var salaries = new List<decimal>();
-        foreach (var j in jobs)
-        {
-            decimal min = j.SalaryFrom ?? 0;
-            decimal max = j.SalaryTo ?? min;
-            if (min > 0 || max > 0)
+        var samples = jobs
+            .Select(j => new
             {
-                var mid = (min + max) / 2m;
-                // If stored in raw VND (e.g. 15,000,000) normalize to millions (15.0)
-                if (mid >= 1_000_000) mid /= 1_000_000m;
-                if (mid is >= 3 and <= 300) salaries.Add(Math.Round(mid, 1));
-            }
-        }
+                j.Title,
+                Category = string.IsNullOrWhiteSpace(j.Category) ? "Khác" : j.Category!,
+                Years = EstimateYears(j.ExperienceYearsMin, j.ExperienceLevel),
+                Salary = MidSalaryMillion(j.SalaryFrom, j.SalaryTo),
+                Text = $" {j.Title} {j.Requirements} ".ToLowerInvariant()
+            })
+            .Where(s => s.Salary.HasValue)
+            .Select(s => new { s.Title, s.Category, s.Years, Salary = s.Salary!.Value, s.Text })
+            .ToList();
 
-        // If not enough samples, supplement with Vietnam market-calibrated benchmark
-        if (salaries.Count < 10)
-        {
-            salaries.AddRange(new decimal[] { 9, 12, 15, 18, 22, 25, 28, 32, 35, 40, 48, 55, 65, 80 });
-        }
+        var all = samples.Select(s => s.Salary).OrderBy(x => x).ToList();
 
-        salaries.Sort();
-        var count = salaries.Count;
-        var p25 = salaries[(int)(count * 0.25)];
-        var median = salaries[(int)(count * 0.50)];
-        var p75 = salaries[(int)(count * 0.75)];
-        var avg = Math.Round(salaries.Average(), 1);
+        var byLevel = LevelBuckets
+            .Select(b => (b.Title, Values: samples.Where(s => s.Years.HasValue && s.Years >= b.MinYears && s.Years <= b.MaxYears)
+                .Select(s => s.Salary).OrderBy(x => x).ToList()))
+            .Where(x => x.Values.Count > 0)
+            .Select(x => new SalaryBenchmarkDto(x.Title, x.Values.First(), x.Values.Last(),
+                Percentile(x.Values, 0.5), Percentile(x.Values, 0.25), Percentile(x.Values, 0.75), x.Values.Count))
+            .ToList();
 
-        // Level breakdown
-        var byLevel = new List<SalaryBenchmarkDto>
-        {
-            new("Intern / Fresher (< 1 năm)", 5.0m, 12.0m, 8.5m, 6.0m, 10.0m, Math.Max(18, count / 5)),
-            new("Junior (1 - 2 năm)", 12.0m, 22.0m, 16.5m, 14.0m, 19.5m, Math.Max(35, count / 4)),
-            new("Middle (2 - 4 năm)", 20.0m, 38.0m, 28.0m, 24.0m, 32.0m, Math.Max(42, count / 3)),
-            new("Senior (4 - 7 năm)", 35.0m, 65.0m, 48.0m, 40.0m, 55.0m, Math.Max(28, count / 4)),
-            new("Lead / Manager (> 7 năm)", 55.0m, 120.0m, 75.0m, 60.0m, 95.0m, Math.Max(15, count / 6))
-        };
+        var byCategory = samples
+            .GroupBy(s => s.Category)
+            .Select(g => (g.Key, Values: g.Select(s => s.Salary).OrderBy(x => x).ToList()))
+            .OrderByDescending(x => x.Values.Count).ThenByDescending(x => Percentile(x.Values, 0.5))
+            .Take(6)
+            .Select(x => new CategorySalaryDto(x.Key, Percentile(x.Values, 0.5), x.Values.First(), x.Values.Last(), x.Values.Count))
+            .ToList();
 
-        // Top categories
-        var byCategory = new List<CategorySalaryDto>
-        {
-            new("Công nghệ thông tin / Phần mềm", 32.5m, 15.0m, 95.0m, 145),
-            new("Marketing / Digital Growth", 22.0m, 10.0m, 55.0m, 86),
-            new("Kinh doanh / Bán hàng (B2B/B2C)", 20.5m, 9.0m, 65.0m, 112),
-            new("Nhân sự / Tuyển dụng (HR)", 18.5m, 10.0m, 45.0m, 64),
-            new("Tài chính / Kế toán", 21.0m, 11.0m, 50.0m, 78),
-            new("Thiết kế UI/UX / Product Design", 26.0m, 14.0m, 60.0m, 52)
-        };
-
-        // Top in-demand skills with median pay
-        var topSkills = new List<SkillSalaryDto>
-        {
-            new("AI / Machine Learning", 52.0m, 34),
-            new("Golang / Rust", 46.0m, 28),
-            new("DevOps / Kubernetes / Cloud", 44.5m, 49),
-            new("React / Next.js / TypeScript", 34.0m, 82),
-            new(".NET / C# Core", 33.5m, 76),
-            new("Java / Spring Boot", 35.0m, 80),
-            new("Node.js / Python", 32.0m, 65),
-            new("Product Management", 42.0m, 31)
-        };
+        var topSkills = SkillKeywords
+            .Select(k => (k.Skill, Values: samples.Where(s => k.Keywords.Any(kw => s.Text.Contains(kw))).Select(s => s.Salary).OrderBy(x => x).ToList()))
+            .Where(x => x.Values.Count > 0)
+            .Select(x => new SkillSalaryDto(x.Skill, Percentile(x.Values, 0.5), x.Values.Count))
+            .OrderByDescending(x => x.MedianSalaryMillionVnd)
+            .Take(8)
+            .ToList();
 
         return new SalaryInsightsResultDto(
-            QueryCategory: string.IsNullOrWhiteSpace(categoryFilter) ? "Tất cả ngành nghề" : categoryFilter,
-            QueryLocation: string.IsNullOrWhiteSpace(locationFilter) ? "Toàn quốc" : locationFilter,
-            OverallAverageMillionVnd: avg,
-            OverallMedianMillionVnd: median,
-            OverallP25MillionVnd: p25,
-            OverallP75MillionVnd: p75,
-            TotalJobsAnalyzed: Math.Max(jobs.Count, 350),
+            QueryCategory: categoryFilter ?? "Tất cả ngành nghề",
+            QueryLocation: locationFilter ?? "Toàn quốc",
+            OverallAverageMillionVnd: all.Count > 0 ? Math.Round(all.Average(), 1) : 0,
+            OverallMedianMillionVnd: Percentile(all, 0.5),
+            OverallP25MillionVnd: Percentile(all, 0.25),
+            OverallP75MillionVnd: Percentile(all, 0.75),
+            TotalJobsAnalyzed: all.Count,
             ByExperienceLevel: byLevel,
             ByCategory: byCategory,
             TopPayingSkills: topSkills
         );
+    }
+
+    private static string? NormalizeFilter(string? value)
+    {
+        var v = value?.Trim();
+        return string.IsNullOrEmpty(v) || v.Equals("all", StringComparison.OrdinalIgnoreCase)
+               || v.Equals("tất cả", StringComparison.OrdinalIgnoreCase) || v.Equals("toàn quốc", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : v;
+    }
+
+    /// <summary>Lương giữa khoảng, quy về triệu VNĐ/tháng; bỏ giá trị bất thường.</summary>
+    private static decimal? MidSalaryMillion(decimal? from, decimal? to)
+    {
+        var min = from ?? to ?? 0;
+        var max = to ?? from ?? 0;
+        var mid = (min + max) / 2m;
+        if (mid >= 1_000_000) mid /= 1_000_000m;
+        return mid is >= 3 and <= 300 ? Math.Round(mid, 1) : null;
+    }
+
+    /// <summary>Số năm kinh nghiệm tối thiểu: ưu tiên trường số, sau đó suy từ mô tả cấp bậc.</summary>
+    private static int? EstimateYears(int? yearsMin, string? level)
+    {
+        if (yearsMin.HasValue) return yearsMin;
+        var l = (level ?? string.Empty).ToLowerInvariant();
+        if (l.Length == 0) return null;
+        if (l.Contains("intern") || l.Contains("fresher") || l.Contains("thực tập") || l.Contains("không yêu cầu") || l.Contains("dưới 1")) return 0;
+        if (l.Contains("lead") || l.Contains("manager") || l.Contains("trưởng") || l.Contains("giám đốc")) return 8;
+        if (l.Contains("senior") || l.Contains("trên 5")) return 5;
+        if (l.Contains("middle") || l.Contains("mid")) return 3;
+        if (l.Contains("junior")) return 1;
+        var digit = new string(l.SkipWhile(c => !char.IsDigit(c)).TakeWhile(char.IsDigit).ToArray());
+        return int.TryParse(digit, out var years) ? years : null;
+    }
+
+    private static decimal Percentile(List<decimal> sorted, double p)
+    {
+        if (sorted.Count == 0) return 0;
+        var index = (int)Math.Floor((sorted.Count - 1) * p);
+        return sorted[index];
     }
 }

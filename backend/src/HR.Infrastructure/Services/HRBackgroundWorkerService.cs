@@ -41,19 +41,19 @@ public class HRBackgroundWorkerService : BackgroundService
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            try
-            {
-                using var scope = _scopeFactory.CreateScope();
-                var context = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+            // Mỗi bước chạy trong scope + try/catch riêng: lỗi ở một bước không làm bỏ qua các bước còn lại
+            await RunStepAsync("hết hạn tin tuyển dụng", (sp, ct) => sp.GetRequiredService<IJobExpiryService>().CloseExpiredJobsAsync(ct), stoppingToken);
+            await RunStepAsync("hết hạn gói dịch vụ", (sp, ct) => ProcessExpiredSubscriptionsAsync(sp.GetRequiredService<IApplicationDbContext>(), ct), stoppingToken);
+            await RunStepAsync("nhắc lịch phỏng vấn", (sp, ct) => sp.GetRequiredService<IInterviewReminderService>().SendUpcomingInterviewRemindersAsync(ct), stoppingToken);
+            await RunStepAsync("dọn token hết hạn", (sp, ct) => ProcessTokenCleanupAsync(sp.GetRequiredService<IApplicationDbContext>(), ct), stoppingToken);
 
-                await ProcessExpiredJobsAsync(context, stoppingToken);
-                await ProcessExpiredSubscriptionsAsync(context, stoppingToken);
-                await ProcessInterviewRemindersAsync(context, stoppingToken);
-                await ProcessTokenCleanupAsync(context, stoppingToken);
-            }
-            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            // Dọn log hoạt động / log presence cũ: mỗi ngày một lần (trước đây không được lập lịch -> bảng phình mãi)
+            if (_lastLogCleanupDate != DateTime.Today)
             {
-                _logger.LogError(ex, "Lỗi xảy ra trong quá trình thực thi background worker.");
+                await RunStepAsync("dọn log hoạt động cũ",
+                    (sp, _) => new HR.Application.LogActivities.Jobs.CleanOldLogActivitiesJob(sp.GetRequiredService<IApplicationDbContext>()).CleanLogsAsync(),
+                    stoppingToken);
+                _lastLogCleanupDate = DateTime.Today;
             }
 
             try
@@ -69,66 +69,42 @@ public class HRBackgroundWorkerService : BackgroundService
         _logger.LogInformation("HRBackgroundWorkerService is stopping.");
     }
 
-    private async Task ProcessExpiredJobsAsync(IApplicationDbContext context, CancellationToken cancellationToken)
+    private DateTime _lastLogCleanupDate = DateTime.MinValue;
+
+    private async Task RunStepAsync(string name, Func<IServiceProvider, CancellationToken, Task> step, CancellationToken stoppingToken)
     {
-        var now = DateTime.UtcNow;
-        var expiredJobs = await context.Jobs
-            .Where(j => j.ExpiredAt != default && j.ExpiredAt < now && j.Status == JobStatus.PUBLISHED && j.DeletedAt == null)
-            .ToListAsync(cancellationToken);
-
-        if (expiredJobs.Any())
+        try
         {
-            foreach (var job in expiredJobs)
-            {
-                job.Status = JobStatus.EXPIRED;
-            }
-
-            await context.SaveChangesAsync(cancellationToken);
-            _logger.LogInformation("Background Worker: Đã tự động cập nhật {Count} tin tuyển dụng hết hạn sang trạng thái EXPIRED.", expiredJobs.Count);
+            using var scope = _scopeFactory.CreateScope();
+            await step(scope.ServiceProvider, stoppingToken);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Background worker: lỗi ở bước {Step}.", name);
         }
     }
 
     private async Task ProcessExpiredSubscriptionsAsync(IApplicationDbContext context, CancellationToken cancellationToken)
     {
-        var now = DateTime.UtcNow;
+        var today = DateTime.Today; // EndDate là cột date: gói còn hiệu lực hết ngày EndDate
         var expiredSubs = await context.CompanySubscriptions
-            .Where(s => s.EndDate < now && s.PlanName != SubscriptionPlan.FREE && s.DeletedAt == null)
+            .Where(s => s.EndDate < today && s.PlanName != SubscriptionPlan.FREE && s.DeletedAt == null)
             .ToListAsync(cancellationToken);
 
         if (expiredSubs.Any())
         {
             foreach (var sub in expiredSubs)
             {
+                var free = HR.Domain.Rules.SubscriptionPlanCatalog.Free;
                 sub.PlanName = SubscriptionPlan.FREE;
-                sub.MaxJobs = 3;
-                sub.MaxCvViews = 10;
-                sub.MaxRecruiters = 1;
-                sub.AiScreening = false;
+                sub.MaxJobs = free.MaxJobs;
+                sub.MaxCvViews = free.MaxCvViews;
+                sub.MaxRecruiters = free.MaxRecruiters;
+                sub.AiScreening = free.AiScreening;
             }
 
             await context.SaveChangesAsync(cancellationToken);
             _logger.LogInformation("Background Worker: Đã tự động hạ cấp {Count} gói dịch vụ doanh nghiệp đã hết hạn về gói FREE.", expiredSubs.Count);
-        }
-    }
-
-    private async Task ProcessInterviewRemindersAsync(IApplicationDbContext context, CancellationToken cancellationToken)
-    {
-        var now = DateTime.UtcNow;
-        var upcomingWindow = now.AddHours(24);
-
-        var upcomingInterviews = await context.Interviews
-            .Include(i => i.Application)
-                .ThenInclude(a => a.Candidate)
-            .Include(i => i.Interviewer)
-                .ThenInclude(iv => iv.User)
-            .Where(i => i.StartTime >= now && i.StartTime <= upcomingWindow 
-                     && i.Status == InterviewStatus.INTERVIEW_SCHEDULED 
-                     && i.DeletedAt == null)
-            .ToListAsync(cancellationToken);
-
-        if (upcomingInterviews.Any())
-        {
-            _logger.LogInformation("Background Worker: Có {Count} lịch phỏng vấn sắp diễn ra trong 24 giờ tới.", upcomingInterviews.Count);
         }
     }
 

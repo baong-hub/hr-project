@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Application.JobOffers.Dtos;
 using MediatR;
@@ -9,7 +10,7 @@ namespace HR.Application.JobOffers.Queries.GetJobOfferByApplicationId;
 
 public record GetJobOfferByApplicationIdQuery(int ApplicationId) : IRequest<JobOfferDto?>;
 
-public class GetJobOfferByApplicationIdQueryHandler(IApplicationDbContext context) : IRequestHandler<GetJobOfferByApplicationIdQuery, JobOfferDto?>
+public class GetJobOfferByApplicationIdQueryHandler(IApplicationDbContext context, ICurrentUserService currentUserService) : IRequestHandler<GetJobOfferByApplicationIdQuery, JobOfferDto?>
 {
     public async Task<JobOfferDto?> Handle(GetJobOfferByApplicationIdQuery request, CancellationToken cancellationToken)
     {
@@ -21,6 +22,9 @@ public class GetJobOfferByApplicationIdQueryHandler(IApplicationDbContext contex
             .OrderByDescending(o => o.CreatedAt)
             .FirstOrDefaultAsync(o => o.ApplicationId == request.ApplicationId, cancellationToken);
 
-        return offer == null ? null : JobOfferDto.FromEntity(offer);
+        if (offer == null || !await context.CanAccessCandidateRecordAsync(currentUserService, offer.CandidateId, offer.Job.CompanyId, cancellationToken))
+            return null;
+
+        return JobOfferDto.FromEntity(offer);
     }
 }

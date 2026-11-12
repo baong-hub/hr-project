@@ -39,7 +39,8 @@ public class SubmitTestCommandHandler(
                     .ThenInclude(c => c.User)
             .FirstOrDefaultAsync(t => t.Id == request.TestId, cancellationToken);
 
-        if (test == null)
+        // Chỉ chính ứng viên được giao bài mới được nộp bài
+        if (test == null || (test.Application.CandidateId != currentUserService.UserId && !currentUserService.IsAdmin))
         {
             throw new NotFoundException("TEST_NOT_FOUND", "Không tìm thấy bài kiểm tra.");
         }
@@ -198,7 +199,7 @@ public class SubmitTestCommandHandler(
                 calculatedScore,
                 test.PassingScore,
                 isPassed,
-                cancellationToken);
+                CancellationToken.None); // chạy nền: không hủy theo request
         }
 
         return ApiResponse<SubmitTestResultDto>.Ok(new SubmitTestResultDto

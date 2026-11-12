@@ -1,7 +1,9 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
+using HR.Domain.Enums;
 using HR.Application.Jobs.Dtos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -21,9 +23,12 @@ public class GetJobByIdQueryHandler(IApplicationDbContext context, ICurrentUserS
 
         if (j == null) return null;
 
+        // Tin chưa xuất bản (nháp, chờ duyệt, bị từ chối...) và dữ liệu kiểm duyệt gian lận: chỉ Admin / NTD của công ty
+        var isPrivileged = await context.IsCompanyRecruiterAsync(currentUserService, j.CompanyId, cancellationToken);
+        if (j.Status != JobStatus.PUBLISHED && j.Status != JobStatus.EXPIRED && j.Status != JobStatus.CLOSED && !isPrivileged)
+            return null;
 
-
-        var now = DateTime.UtcNow;
+        var now = DateTime.Now;
         return new JobDto(
             j.Id,
             j.EmployerId,
@@ -43,9 +48,9 @@ public class GetJobByIdQueryHandler(IApplicationDbContext context, ICurrentUserS
             j.FeaturedUntil,
             j.IsUrgent && (j.UrgentUntil == null || j.UrgentUntil > now),
             j.UrgentUntil,
-            j.RiskScore,
-            j.FraudWarningFlags,
-            j.ModerationStatus,
+            isPrivileged ? j.RiskScore : 0,
+            isPrivileged ? j.FraudWarningFlags : null,
+            isPrivileged ? j.ModerationStatus : "APPROVED",
             j.CompanyId,
             j.Department,
             j.Category,

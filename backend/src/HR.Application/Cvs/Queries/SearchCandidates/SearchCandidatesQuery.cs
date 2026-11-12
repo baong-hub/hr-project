@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using HR.Application.Common.Models;
 using HR.Application.Cvs.Dtos;
 using MediatR;
 
@@ -13,4 +14,4 @@ public record SearchCandidatesQuery(
     string? Level = null,
     int? MinYearsExp = null,
     int? MaxYearsExp = null
-) : IRequest<List<CandidateProfileDto>>;
+) : IRequest<PagedResult<CandidateProfileDto>>;

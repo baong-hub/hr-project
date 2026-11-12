@@ -38,11 +38,21 @@ public class GetJobsQueryHandler : IRequestHandler<GetJobsQuery, PagedResult<Job
         var isSuperAdmin = roles.Contains("Super Admin") || user?.Username == "admin";
         var isEmployer = roles.Contains("Nhà tuyển dụng");
 
+        // view=public (trang /jobs, trang chủ): NTD/Admin cũng chỉ thấy bảng tin công khai như ứng viên
+        var publicView = string.Equals(request.View?.Trim(), "public", StringComparison.OrdinalIgnoreCase);
+        if (publicView)
+        {
+            isSuperAdmin = false;
+            isEmployer = false;
+        }
+
         // Public guest / candidate caching
         string? cacheKey = null;
         if (!isSuperAdmin && !isEmployer)
         {
-            cacheKey = $"jobs:public:{request.Search ?? request.Q}:{request.Provinces ?? request.Province ?? request.City}:{request.Categories ?? request.Category ?? request.Industry}:{request.WorkMode ?? request.Mode}:{request.Page}:{request.PageSize}:{request.Sort}";
+            // Key phải chứa MỌI tham số lọc (record ToString liệt kê toàn bộ property),
+            // nếu thiếu thì người lọc theo lương/kinh nghiệm... sẽ nhận kết quả cache của bộ lọc khác
+            cacheKey = $"jobs:public:{request}";
             var cachedResult = await _cacheService.GetAsync<PagedResult<JobDto>>(cacheKey, cancellationToken);
             if (cachedResult != null)
             {
@@ -83,17 +93,33 @@ public class GetJobsQueryHandler : IRequestHandler<GetJobsQuery, PagedResult<Job
         }
         else
         {
-            // Public / Candidate can only see PUBLISHED jobs
-            query = query.Where(j => j.Status == JobStatus.PUBLISHED);
+            // Public / Candidate can only see PUBLISHED jobs còn hạn nộp
+            // (không chờ worker 15 phút đổi sang EXPIRED: tránh ứng viên nộp vào tin đã hết hạn rồi bị từ chối)
+            var today = DateTime.Today;
+            query = query.Where(j => j.Status == JobStatus.PUBLISHED && j.ExpiredAt >= today);
         }
 
-        var now = DateTime.UtcNow;
+        // Tin của một công ty (trang hồ sơ / cổng tuyển dụng doanh nghiệp)
+        if (request.CompanyId.HasValue)
+        {
+            query = query.Where(j => j.CompanyId == request.CompanyId.Value);
+        }
+
+        var now = DateTime.Now;
+
+        // Trang quản lý (NTD/Admin): ô tìm "tiêu đề, mã tin" nhận mã tin dạng JOB-0004 / #4 / 4
+        var search = !string.IsNullOrWhiteSpace(request.Search) ? request.Search : request.Q;
+        if ((isSuperAdmin || isEmployer) && TryParseJobCode(search, out var jobId))
+        {
+            query = query.Where(j => j.Id == jobId);
+            search = null;
+        }
 
         // Apply clean, normalized filtering
         query = JobFilteringHelper.ApplyCommonFilters(
             query,
-            request.Search,
-            request.Q,
+            search,
+            null,
             request.Provinces,
             request.Province,
             request.City,
@@ -120,15 +146,41 @@ public class GetJobsQueryHandler : IRequestHandler<GetJobsQuery, PagedResult<Job
 
         // Sorting
         var sortMode = (request.Sort ?? "newest").Trim().ToLowerInvariant();
-        if (sortMode == "salary_desc" || sortMode == "salary")
+        if (sortMode == "newest")
+        {
+            query = query.OrderByDescending(j => j.CreatedAt);
+        }
+        else if (sortMode == "featured")
+        {
+            query = query
+                .OrderByDescending(j => j.IsFeatured && (j.FeaturedUntil == null || j.FeaturedUntil > now))
+                .ThenByDescending(j => j.Company != null && j.Company.IsVerified)
+                .ThenByDescending(j => j.SalaryTo ?? j.SalaryFrom ?? 0)
+                .ThenByDescending(j => j.CreatedAt);
+        }
+        else if (sortMode == "urgent")
+        {
+            query = query
+                .OrderByDescending(j => j.IsUrgent && (j.UrgentUntil == null || j.UrgentUntil > now))
+                .ThenBy(j => j.ExpiredAt)
+                .ThenByDescending(j => j.CreatedAt);
+        }
+        else if (sortMode == "salary_desc" || sortMode == "salary")
         {
             query = query
                 .OrderByDescending(j => j.SalaryTo ?? j.SalaryFrom ?? 0)
                 .ThenByDescending(j => j.CreatedAt);
         }
+        else if (sortMode == "deadline_asc" || sortMode == "deadline")
+        {
+            // Hạn nộp gần nhất trước
+            query = query
+                .OrderBy(j => j.ExpiredAt)
+                .ThenByDescending(j => j.CreatedAt);
+        }
         else if (sortMode == "relevance")
         {
-            var kw = (request.Search ?? request.Q)?.Trim().ToLowerInvariant();
+            var kw = search?.Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(kw))
             {
                 query = query
@@ -142,7 +194,7 @@ public class GetJobsQueryHandler : IRequestHandler<GetJobsQuery, PagedResult<Job
         }
         else
         {
-            // Default newest: featured first, then urgent, then priority, then newest created
+            // Default: featured first, then urgent, then priority, then newest created
             query = query
                 .OrderByDescending(j => j.IsFeatured && (j.FeaturedUntil == null || j.FeaturedUntil > now))
                 .ThenByDescending(j => j.IsUrgent && (j.UrgentUntil == null || j.UrgentUntil > now))
@@ -151,7 +203,7 @@ public class GetJobsQueryHandler : IRequestHandler<GetJobsQuery, PagedResult<Job
         }
 
         var page = request.Page > 0 ? request.Page : 1;
-        var pageSize = request.PageSize > 0 ? request.PageSize : 10;
+        var pageSize = request.PageSize > 0 ? Math.Min(request.PageSize, 200) : 10; // chặn pageSize lớn kéo cả bảng
 
         var rawItems = await query
             .Skip((page - 1) * pageSize)
@@ -211,5 +263,16 @@ public class GetJobsQueryHandler : IRequestHandler<GetJobsQuery, PagedResult<Job
         }
 
         return result;
+    }
+
+    private static bool TryParseJobCode(string? input, out int id)
+    {
+        id = 0;
+        var raw = input?.Trim();
+        if (string.IsNullOrEmpty(raw)) return false;
+        if (raw.StartsWith("JOB-", StringComparison.OrdinalIgnoreCase)) raw = raw[4..];
+        else if (raw.StartsWith("JOB", StringComparison.OrdinalIgnoreCase)) raw = raw[3..];
+        else if (raw.StartsWith('#')) raw = raw[1..];
+        return int.TryParse(raw, out id) && id > 0;
     }
 }

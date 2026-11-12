@@ -54,5 +54,5 @@ export const messagesService = {
   shortlistAndChat: (data: { applicationId: number; initialMessage?: string }) =>
     api.post('/messages/shortlist-and-chat', data),
   getOrCreateDirectConversation: (candidateUserId: number) =>
-    api.post<any>('/messages/direct', { candidateUserId })
+    api.post<any>('/messages/get-or-create-direct', { candidateUserId })
 };

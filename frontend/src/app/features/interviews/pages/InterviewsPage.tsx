@@ -7,6 +7,7 @@ import { interviewsService, type CreateInterviewEvaluationPayload, type Intervie
 import { JobOfferModal } from '../../job-offers/components/JobOfferModal';
 import { authService } from '../../../core/services/auth.service';
 import { toast } from '../../../core/services/toast.service';
+import { normalizeText } from '../../../core/services/meta.service';
 import styles from './InterviewsPage.module.scss';
 
 export const InterviewsPage: React.FC = () => {
@@ -29,7 +30,6 @@ export const InterviewsPage: React.FC = () => {
     switch (s) {
       case 'SCHEDULED':
       case 'INTERVIEW_INVITATION':
-      case 'EVALUATION':
         return { label: t('interviews.filter_scheduled', 'Chờ phản hồi'), className: styles.badgeScheduled };
       case 'INTERVIEW_SCHEDULED':
       case 'ACCEPTED':
@@ -40,6 +40,7 @@ export const InterviewsPage: React.FC = () => {
         return { label: t('interviews.filter_cancelled', 'Đã hủy'), className: styles.badgeCancelled };
       case 'COMPLETED':
       case 'INTERVIEW_COMPLETED':
+      case 'EVALUATION':
         return { label: t('interviews.filter_completed', 'Hoàn thành'), className: styles.badgeCompleted };
       default:
         return { label: status || '—', className: '' };
@@ -56,16 +57,17 @@ export const InterviewsPage: React.FC = () => {
         if (statusFilter === 'DECLINED' && s !== 'DECLINED') return false;
         if (statusFilter === 'CANCELLED' && s !== 'CANCELLED') return false;
       }
-      if (searchKeyword.trim()) {
-        const kw = searchKeyword.toLowerCase();
-        const matchTitle = (i.jobTitle || '').toLowerCase().includes(kw);
-        const matchEmployer = (i.employerName || '').toLowerCase().includes(kw);
-        const matchCandidate = (i.candidateName || '').toLowerCase().includes(kw);
-        if (!matchTitle && !matchEmployer && !matchCandidate) return false;
+      // So khớp không phân biệt hoa/thường và dấu tiếng Việt
+      const kw = normalizeText(searchKeyword);
+      if (kw) {
+        const fields = isCandidate
+          ? [i.jobTitle, i.employerName, i.companyName]
+          : [i.jobTitle, i.candidateName, i.candidateEmail];
+        if (!fields.some(f => normalizeText(f || '').includes(kw))) return false;
       }
       return true;
     });
-  }, [interviews, statusFilter, searchKeyword]);
+  }, [interviews, statusFilter, searchKeyword, isCandidate]);
 
   // Evaluation Modal states
   const [selectedInterview, setSelectedInterview] = useState<any | null>(null);
@@ -93,16 +95,19 @@ export const InterviewsPage: React.FC = () => {
   const fetchInterviews = async () => {
     setLoading(true);
     try {
-      const res = await interviewsService.getInterviews();
-      if (res.data?.success) {
+      // Lọc phía client nên phải tải đủ mọi trang (API giới hạn 100 bản ghi/trang)
+      const pageSize = 100;
+      const all: any[] = [];
+      for (let page = 1; page <= 50; page++) {
+        const res = await interviewsService.getInterviews({ page, pageSize });
+        if (!res.data?.success) break;
         const raw = res.data.data;
-        const items = Array.isArray(raw?.items)
-          ? raw.items
-          : Array.isArray(raw)
-            ? raw
-            : [];
-        setInterviews(items);
+        const items = Array.isArray(raw?.items) ? raw.items : Array.isArray(raw) ? raw : [];
+        all.push(...items);
+        const total = raw?.meta?.total;
+        if (!Array.isArray(raw?.items) || items.length < pageSize || (typeof total === 'number' && all.length >= total)) break;
       }
+      setInterviews(all);
     } catch (err) {
       console.error(err);
       toast.error('Lỗi khi tải lịch phỏng vấn.');
@@ -133,6 +138,18 @@ export const InterviewsPage: React.FC = () => {
       }
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  // Tải file .ics: link có token ký số do server cấp (endpoint .ics không nhận header Authorization)
+  const handleDownloadIcs = async (id: number) => {
+    try {
+      const res = await interviewsService.getCalendarSync(id);
+      const icsUrl: string | undefined = res.data?.data?.icsUrl;
+      if (icsUrl) window.location.href = icsUrl;
+    } catch (err) {
+      console.error(err);
+      toast.error('Không tải được lịch phỏng vấn.');
     }
   };
 
@@ -270,16 +287,18 @@ export const InterviewsPage: React.FC = () => {
           </select>
         </div>
 
-        {(searchKeyword || statusFilter) && (
-          <button 
-            type="button"
-            onClick={() => { setSearchKeyword(''); setStatusFilter(''); }}
-            className={styles.btnSecondary}
-            title={t('interviews.btn_clear_filter', 'Xóa bộ lọc')}
-          >
-            {t('interviews.btn_clear_filter', 'Xóa lọc')}
-          </button>
-        )}
+        {/* Luôn giữ chỗ cho nút để ô tìm kiếm không đổi độ rộng khi gõ */}
+        <button
+          type="button"
+          onClick={() => { setSearchKeyword(''); setStatusFilter(''); }}
+          className={styles.btnSecondary}
+          title={t('interviews.btn_clear_filter', 'Xóa bộ lọc')}
+          disabled={!searchKeyword && !statusFilter}
+          tabIndex={searchKeyword || statusFilter ? 0 : -1}
+          style={{ visibility: searchKeyword || statusFilter ? 'visible' : 'hidden' }}
+        >
+          {t('interviews.btn_clear_filter', 'Xóa lọc')}
+        </button>
 
         <div className={styles.filterCount}>
           {t('interviews.filter_count', { count: filteredInterviews.length, defaultValue: `${filteredInterviews.length} lịch phỏng vấn` })}
@@ -327,7 +346,7 @@ export const InterviewsPage: React.FC = () => {
                       <td>
                         <div className={styles.meetingCell}>
                           <User size={14} color="var(--color-text-secondary)" />
-                          <span>{isCandidate ? i.employerName : i.candidateName}</span>
+                          <span>{(isCandidate ? (i.employerName || i.companyName) : i.candidateName) || '—'}</span>
                         </div>
                       </td>
                       <td>{formatDateTime(i.startTime || i.scheduledAt)}</td>
@@ -359,14 +378,15 @@ export const InterviewsPage: React.FC = () => {
                           >
                             <Calendar size={14} />
                           </a>
-                          <a
-                            href={`/api/v1/interviews/${i.id}/calendar.ics`}
-                            download={`Lich_phong_van_${i.id}.ics`}
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadIcs(i.id)}
                             className={`${styles.actionBtn} ${styles.actionBtnDownload}`}
                             title="Tải lịch iCal (.ics) cho Outlook/Apple"
+                            aria-label="Tải lịch iCal (.ics)"
                           >
                             <Download size={14} />
-                          </a>
+                          </button>
 
                           {isCandidate && (statusUpper === 'SCHEDULED' || statusUpper === 'INTERVIEW_INVITATION') && (
                             <>

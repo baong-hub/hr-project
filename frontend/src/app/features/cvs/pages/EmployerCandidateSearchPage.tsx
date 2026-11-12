@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cvsService } from '../../../core/services/cvs.service';
 import { jobsService } from '../../../core/services/jobs.service';
@@ -40,6 +40,8 @@ export const EmployerCandidateSearchPage: React.FC = () => {
 
   // Filter States
   const [search, setSearch] = useState('');
+  // Từ khóa đã áp dụng (chỉ đổi khi bấm "Lọc ứng viên" / Enter), tránh đổi cấp bậc lại kéo theo từ khóa đang gõ dở
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [skill, setSkill] = useState('');
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [level, setLevel] = useState('');
@@ -60,6 +62,8 @@ export const EmployerCandidateSearchPage: React.FC = () => {
 
   // Result data states
   const [candidates, setCandidates] = useState<CandidateProfileDto[]>([]);
+  const [total, setTotal] = useState(0);
+  const requestIdRef = useRef(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,12 +80,41 @@ export const EmployerCandidateSearchPage: React.FC = () => {
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [selectedCandidateDetail, setSelectedCandidateDetail] = useState<CandidateProfileDto | null>(null);
 
+  // Mở khóa liên hệ + CV (trừ lượt xem hồ sơ theo gói dịch vụ)
+  const [unlockingId, setUnlockingId] = useState<number | null>(null);
+  const handleUnlockContact = async (candidateId: number) => {
+    setUnlockingId(candidateId);
+    try {
+      const res = await cvsService.unlockContact(candidateId);
+      if (res.success && res.data) {
+        const c = res.data;
+        const patch = (p: CandidateProfileDto): CandidateProfileDto =>
+          p.id === candidateId
+            ? { ...p, email: c.email, phoneNumber: c.phoneNumber, defaultCvUrl: c.defaultCvUrl, defaultCvTitle: c.defaultCvTitle, isContactUnlocked: true }
+            : p;
+        setCandidates((prev) => prev.map(patch));
+        setSelectedCandidateDetail((prev) => (prev ? patch(prev) : prev));
+        toast.success(
+          c.chargedThisTime
+            ? `Đã mở khóa hồ sơ (đã dùng ${c.usedThisMonth}/${c.monthlyLimit} lượt trong tháng).`
+            : 'Hồ sơ này đã được mở khóa trước đó, không tốn thêm lượt.'
+        );
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setUnlockingId(null);
+    }
+  };
+
   // Direct chat loading state
   const [chatLoadingId, setChatLoadingId] = useState<number | null>(null);
 
   // Fetch candidates from API
   useEffect(() => {
     const fetchCandidates = async () => {
+      // Bỏ qua phản hồi cũ khi đổi bộ lọc liên tục
+      const requestId = ++requestIdRef.current;
       setLoading(true);
       setError(null);
       try {
@@ -95,25 +128,33 @@ export const EmployerCandidateSearchPage: React.FC = () => {
           page,
           pageSize,
           skill: allSkills.length > 0 ? allSkills.join(',') : undefined,
-          search: search.trim() || undefined,
+          search: appliedSearch.trim() || undefined,
           location: location || undefined,
           level: level || undefined
         });
 
+        if (requestId !== requestIdRef.current) return;
         if (response.success && response.data) {
-          setCandidates(response.data);
+          setCandidates(response.data.items ?? []);
+          setTotal(response.data.meta?.total ?? response.data.items?.length ?? 0);
         } else {
+          setCandidates([]);
+          setTotal(0);
           setError(response.error?.message || 'Không thể tìm kiếm hồ sơ ứng viên.');
         }
       } catch (err: any) {
+        if (requestId !== requestIdRef.current) return;
         setError('Có lỗi xảy ra khi kết nối máy chủ tìm kiếm.');
       } finally {
-        setLoading(false);
+        if (requestId === requestIdRef.current) setLoading(false);
       }
     };
 
     fetchCandidates();
-  }, [page, triggerQuery, level, location, selectedSkills]);
+  }, [page, triggerQuery, appliedSearch, level, location, selectedSkills]);
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const hasActiveFilters = !!(search || appliedSearch || skill || selectedSkills.length > 0 || level || location);
 
   // Toggle skill tag
   const handleToggleSkill = (s: string) => {
@@ -127,12 +168,14 @@ export const EmployerCandidateSearchPage: React.FC = () => {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setPage(1);
+    setAppliedSearch(search.trim());
     setTriggerQuery(prev => prev + 1);
   };
 
   // Clear filters
   const handleClearFilters = () => {
     setSearch('');
+    setAppliedSearch('');
     setSkill('');
     setSelectedSkills([]);
     setLevel('');
@@ -256,7 +299,7 @@ export const EmployerCandidateSearchPage: React.FC = () => {
             <SlidersHorizontal size={18} />
             <span>Bộ lọc tìm ứng viên</span>
           </div>
-          {(search || skill || selectedSkills.length > 0 || level || location) && (
+          {hasActiveFilters && (
             <button
               type="button"
               onClick={handleClearFilters}
@@ -391,7 +434,7 @@ export const EmployerCandidateSearchPage: React.FC = () => {
             <button type="submit" className={styles.btnPrimary}>
               <Search size={16} /> Lọc ứng viên
             </button>
-            {(search || skill || selectedSkills.length > 0 || level || location) && (
+            {hasActiveFilters && (
               <button
                 type="button"
                 onClick={handleClearFilters}
@@ -415,7 +458,7 @@ export const EmployerCandidateSearchPage: React.FC = () => {
       {/* RESULTS HEADER */}
       <div className={styles.resultsHeader}>
         <div className={styles.countInfo}>
-          Tìm thấy <span>{candidates.length}</span> ứng viên tiềm năng phù hợp
+          Tìm thấy <span>{total}</span> ứng viên tiềm năng phù hợp
         </div>
       </div>
 
@@ -476,7 +519,7 @@ export const EmployerCandidateSearchPage: React.FC = () => {
       )}
 
       {/* PAGINATION */}
-      {candidates.length > 0 && (
+      {total > pageSize && (
         <div className={styles.pagination}>
           <button 
             type="button"
@@ -486,11 +529,11 @@ export const EmployerCandidateSearchPage: React.FC = () => {
           >
             <ChevronLeft size={16} /> Trang trước
           </button>
-          <span className={styles.pageNumber}>Trang {page}</span>
+          <span className={styles.pageNumber}>Trang {page} / {totalPages}</span>
           <button 
             type="button"
             className={styles.btnSecondary}
-            disabled={candidates.length < pageSize}
+            disabled={page >= totalPages || loading}
             onClick={() => setPage(p => p + 1)}
           >
             Trang sau <ChevronRight size={16} />
@@ -681,7 +724,22 @@ export const EmployerCandidateSearchPage: React.FC = () => {
             <label className={styles.detailSectionLabel}>
               Tệp đính kèm CV chính thức
             </label>
-            {selectedCandidateDetail.defaultCvUrl ? (
+            {selectedCandidateDetail.isContactUnlocked === false ? (
+              <div className={styles.noCvFallback}>
+                Thông tin liên hệ và CV của ứng viên đang được ẩn. Mở khóa sẽ dùng 1 lượt xem hồ sơ trong tháng theo gói dịch vụ
+                (ứng viên đã mở trước đó hoặc đã ứng tuyển vào công ty không tốn lượt).
+                <div>
+                  <button
+                    type="button"
+                    className={`${styles.btnPrimary} ${styles.btnDownloadSmall}`}
+                    onClick={() => handleUnlockContact(selectedCandidateDetail.id)}
+                    disabled={unlockingId === selectedCandidateDetail.id}
+                  >
+                    {unlockingId === selectedCandidateDetail.id ? 'Đang mở khóa...' : 'Mở khóa liên hệ & CV'}
+                  </button>
+                </div>
+              </div>
+            ) : selectedCandidateDetail.defaultCvUrl ? (
               <div className={styles.cvAttachedCard}>
                 <div className={styles.cvAttachedLeft}>
                   <FileText size={20} className={styles.iconPrimary} />

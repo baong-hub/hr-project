@@ -35,7 +35,8 @@ public class StartTestCommandHandler(
                 .ThenInclude(a => a.Candidate)
             .FirstOrDefaultAsync(t => t.Id == request.TestId, cancellationToken);
 
-        if (test == null)
+        // Chỉ chính ứng viên được giao bài mới bắt đầu tính giờ làm bài
+        if (test == null || (test.Application.CandidateId != currentUserService.UserId && !currentUserService.IsAdmin))
         {
             throw new NotFoundException("TEST_NOT_FOUND", "Không tìm thấy bài kiểm tra.");
         }

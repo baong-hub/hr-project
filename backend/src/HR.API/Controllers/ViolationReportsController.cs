@@ -31,7 +31,7 @@ public class ViolationReportsController(IMediator mediator) : ControllerBase
     /// Quản trị viên / Kiểm duyệt viên xem danh sách các báo cáo vi phạm
     /// </summary>
     [HttpGet]
-    [RequirePermission("job:moderate", "job:manage", "user-role:view")]
+    [RequirePermission("job:moderate", "user-role:view")] // Kiểm duyệt toàn nền tảng: Admin, không phải NTD
     public async Task<IActionResult> GetReports([FromQuery] ViolationStatus? status, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
         var result = await mediator.Send(new GetViolationReportsQuery(status, page, pageSize));
@@ -42,7 +42,7 @@ public class ViolationReportsController(IMediator mediator) : ControllerBase
     /// Xử lý báo cáo vi phạm (Duyệt, phản hồi và tùy chọn ẩn tin tuyển dụng/doanh nghiệp vi phạm)
     /// </summary>
     [HttpPost("{id:int}/resolve")]
-    [RequirePermission("job:moderate", "job:manage", "user-role:manage")]
+    [RequirePermission("job:moderate", "user-role:manage")] // Kiểm duyệt toàn nền tảng: Admin, không phải NTD
     public async Task<IActionResult> ResolveReport(int id, [FromBody] ResolveViolationReportRequest request)
     {
         var result = await mediator.Send(new ResolveViolationReportCommand(id, request));

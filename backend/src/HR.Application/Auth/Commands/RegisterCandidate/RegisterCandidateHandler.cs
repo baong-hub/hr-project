@@ -41,6 +41,7 @@ public class RegisterCandidateHandler : IRequestHandler<RegisterCandidateCommand
 
         var user = new User
         {
+            AccountType = AccountType.User,
             Username = email,
             Email = email,
             PasswordHash = _passwordHasher.Hash(request.Password),
@@ -60,7 +61,8 @@ public class RegisterCandidateHandler : IRequestHandler<RegisterCandidateCommand
         };
 
         _context.Candidates.Add(candidate);
-        _context.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = role.Id });
+        // Dùng navigation: user chưa được lưu nên user.Id vẫn = 0
+        _context.UserRoles.Add(new UserRole { User = user, RoleId = role.Id });
 
         var rolePerms = await _context.RolePermissions
             .Where(rp => rp.RoleId == role.Id)
@@ -70,7 +72,7 @@ public class RegisterCandidateHandler : IRequestHandler<RegisterCandidateCommand
         {
             _context.UserPermissions.Add(new UserPermission
             {
-                UserId = user.Id,
+                User = user,
                 PermissionId = rp.PermissionId,
                 DataScope = rp.DataScope,
                 IsCustom = false

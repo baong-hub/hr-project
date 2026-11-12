@@ -66,8 +66,8 @@
   transition: all var(--transition-fast, 0.15s ease);
 
   &:hover {
-    color: var(--color-primary, #2563EB);
-    border-color: var(--color-primary, #2563EB);
+    color: var(--color-primary);
+    border-color: var(--color-primary);
   }
 }
 
@@ -135,14 +135,14 @@
 
   &.tabActive {
     background-color: var(--color-page-public, #F4F5F7);
-    color: var(--color-primary, #2563EB);
+    color: var(--color-primary);
     font-weight: 600;
   }
 }
 
 .jobsGrid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 
   @media (max-width: 860px) {
@@ -172,15 +172,15 @@
   transition: all var(--transition-fast, 0.15s ease);
 
   &:hover {
-    border-color: var(--color-primary, #2563EB);
-    color: var(--color-primary, #2563EB);
+    border-color: var(--color-primary);
+    color: var(--color-primary);
   }
 }
 
 /* === 3. Industries Section (Textual List) === */
 .industriesList {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px 16px;
   list-style: none;
   padding: 0;
@@ -191,11 +191,11 @@
   padding: 20px;
 
   @media (max-width: 1024px) {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   @media (max-width: 768px) {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   @media (max-width: 480px) {
@@ -215,7 +215,7 @@
   transition: all var(--transition-fast, 0.15s ease);
 
   &:hover {
-    color: var(--color-primary, #2563EB);
+    color: var(--color-primary);
     background-color: var(--color-bg-hover, rgba(0, 0, 0, 0.04));
   }
 }
@@ -224,7 +224,7 @@
   background: none;
   border: none;
   font-size: 0.8125rem;
-  color: var(--color-primary, #2563EB);
+  color: var(--color-primary);
   cursor: pointer;
   font-weight: 500;
 
@@ -236,15 +236,15 @@
 /* === 4. Locations Section (6 Central Cities) === */
 .locationsGrid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
 
   @media (max-width: 1024px) {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   @media (max-width: 640px) {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -261,7 +261,7 @@
   transition: border-color var(--transition-fast, 0.15s ease);
 
   &:hover {
-    border-color: var(--color-primary, #2563EB);
+    border-color: var(--color-primary);
   }
 }
 
@@ -281,15 +281,15 @@
 /* === 5. Companies Section === */
 .companiesGrid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 
   @media (max-width: 1024px) {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   @media (max-width: 768px) {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   @media (max-width: 480px) {
@@ -310,7 +310,7 @@
   transition: border-color var(--transition-fast, 0.15s ease);
 
   &:hover {
-    border-color: var(--color-primary, #2563EB);
+    border-color: var(--color-primary);
   }
 }
 
@@ -364,7 +364,7 @@
 
 .companyJobBadge {
   font-size: 0.6875rem;
-  color: var(--color-primary, #2563EB);
+  color: var(--color-primary);
   font-weight: 600;
   margin-top: 4px;
   display: inline-block;
@@ -422,12 +422,12 @@
   font-size: 0.875rem;
   font-weight: 600;
   text-decoration: none;
-  background-color: var(--color-primary, #2563EB);
+  background-color: var(--color-primary);
   color: #FFFFFF;
   transition: background-color var(--transition-fast, 0.15s ease);
 
   &:hover {
-    background-color: var(--color-primary-hover, #1D4ED8);
+    background-color: var(--color-primary-hover);
   }
 }
 
@@ -448,8 +448,8 @@
   transition: all var(--transition-fast, 0.15s ease);
 
   &:hover {
-    border-color: var(--color-primary, #2563EB);
-    color: var(--color-primary, #2563EB);
+    border-color: var(--color-primary);
+    color: var(--color-primary);
   }
 }
 
@@ -483,7 +483,7 @@
   transition: border-color var(--transition-fast, 0.15s ease);
 
   &:hover {
-    border-color: var(--color-primary, #2563EB);
+    border-color: var(--color-primary);
   }
 }
 
@@ -534,12 +534,16 @@
   margin: 8px 0;
 }
 
-/* === 8. Employer CTA Strip === */
+/* === 8. Employer CTA Strip (Đặt ở cuối phần nội dung, ngay trên Footer) === */
 .employerStrip {
-  background-color: var(--header-topbar-bg, #1E2130);
+  background: linear-gradient(135deg, #1e2130 0%, #0f172a 100%);
   color: #FFFFFF;
-  padding: 24px 0;
-  margin-top: var(--space-8, 32px);
+  padding: 28px 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.06);
+  transition: background 0.2s ease, color 0.2s ease;
 }
 
 .employerStripContainer {
@@ -551,26 +555,141 @@
 }
 
 .employerStripText {
-  font-size: 0.9375rem;
-  color: #D1D5DB;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #F8FAFC;
   margin: 0;
+  letter-spacing: -0.01em;
 }
 
 .employerStripBtn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 18px;
-  background-color: var(--color-primary, #2563EB);
+  gap: 8px;
+  height: 42px;
+  padding: 0 22px;
+  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-hover) 100%);
   color: #FFFFFF;
-  border-radius: var(--radius-md, 6px);
+  border-radius: var(--radius-lg, 8px);
   font-size: 0.875rem;
   font-weight: 600;
   text-decoration: none;
-  transition: background-color var(--transition-fast, 0.15s ease);
+  transition: all 0.2s ease;
+  box-shadow: 0 4px 14px rgba(140, 107, 40, 0.35);
 
   &:hover {
-    background-color: var(--color-primary-hover, #1D4ED8);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(140, 107, 40, 0.45);
+    background: linear-gradient(135deg, var(--color-primary-hover) 0%, #5c4519 100%);
+  }
+}
+
+/* === 9. Ecosystem Value Pillars & Trending Tags Section === */
+.valuePillarsSection {
+  background-color: var(--color-bg-card, #FFFFFF);
+  border-top: 1px solid var(--color-border-default, #E5E7EB);
+  border-bottom: 1px solid var(--color-border-default, #E5E7EB);
+  padding: 36px 0 28px;
+  margin-top: 24px;
+}
+
+.pillarsGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin-bottom: 28px;
+
+  @media (max-width: 1024px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (max-width: 580px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pillarCard {
+  background: var(--color-bg-subtle, #f8fafc);
+  border: 1px solid var(--color-border-default, #e2e8f0);
+  border-radius: var(--radius-xl, 12px);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px -4px rgba(0, 0, 0, 0.08);
+    border-color: var(--color-primary);
+  }
+}
+
+.pillarIconBox {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(140, 107, 40, 0.08);
+  color: var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pillarTitle {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--color-text-primary, #0f172a);
+  margin: 0;
+}
+
+.pillarDesc {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--color-text-secondary, #64748b);
+  margin: 0;
+}
+
+.trendingStrip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 20px;
+  border-top: 1px dashed var(--color-border-default, #e2e8f0);
+}
+
+.trendingLabel {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-primary, #0f172a);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.trendingTagsList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.trendingTag {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-text-secondary, #475569);
+  background: var(--color-bg-subtle, #f1f5f9);
+  border: 1px solid var(--color-border-default, #e2e8f0);
+  border-radius: 9999px;
+  padding: 4px 12px;
+  text-decoration: none;
+  transition: all 0.15s ease;
+
+  &:hover {
+    color: var(--color-primary);
+    background: rgba(140, 107, 40, 0.08);
+    border-color: rgba(140, 107, 40, 0.3);
   }
 }

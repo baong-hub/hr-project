@@ -13,6 +13,7 @@ using HR.Application.TechnicalTests.Queries.GetTestResult;
 using HR.Application.TechnicalTests.Queries.GetTestsByJob;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
+using HR.Infrastructure.Security;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HR.API.Controllers;
@@ -26,6 +27,7 @@ public class TechnicalTestsController(IMediator mediator) : ControllerBase
     /// Nhà tuyển dụng lưu / cập nhật đề thi gắn liền với tin tuyển dụng (Job)
     /// </summary>
     [HttpPost("template")]
+    [RequirePermission("job:manage")] // Chỉ nhà tuyển dụng / Admin
     public async Task<IActionResult> SaveTemplate([FromBody] SaveAssessmentTemplateCommand command)
     {
         var result = await mediator.Send(command);
@@ -36,6 +38,7 @@ public class TechnicalTestsController(IMediator mediator) : ControllerBase
     /// Lấy cấu hình đề thi của một tin tuyển dụng
     /// </summary>
     [HttpGet("template/{jobId}")]
+    [RequirePermission("job:manage")] // Chỉ nhà tuyển dụng / Admin
     public async Task<IActionResult> GetTemplateByJob([FromRoute] int jobId)
     {
         var result = await mediator.Send(new GetAssessmentTemplateByJobQuery(jobId));
@@ -46,6 +49,7 @@ public class TechnicalTestsController(IMediator mediator) : ControllerBase
     /// AI tự động sinh bộ câu hỏi trắc nghiệm đề thi dựa trên JD của Job
     /// </summary>
     [HttpPost("generate-questions")]
+    [RequirePermission("job:manage")] // Chỉ nhà tuyển dụng / Admin
     public async Task<IActionResult> GenerateAiQuestions([FromBody] GenerateAiQuestionsCommand command)
     {
         var result = await mediator.Send(command);
@@ -56,6 +60,7 @@ public class TechnicalTestsController(IMediator mediator) : ControllerBase
     /// Mời ứng viên làm bài kiểm tra năng lực (gửi In-app + Email)
     /// </summary>
     [HttpPost("invite")]
+    [RequirePermission("job:manage")] // Chỉ nhà tuyển dụng / Admin
     public async Task<IActionResult> InviteCandidate([FromBody] InviteCandidateTestCommand command)
     {
         var result = await mediator.Send(command);
@@ -109,6 +114,7 @@ public class TechnicalTestsController(IMediator mediator) : ControllerBase
     /// Danh sách kết quả bài test của các ứng viên ứng tuyển vào một tin tuyển dụng
     /// </summary>
     [HttpGet("by-job/{jobId}")]
+    [RequirePermission("job:manage")] // Chỉ nhà tuyển dụng / Admin
     public async Task<IActionResult> GetTestsByJob([FromRoute] int jobId)
     {
         var result = await mediator.Send(new GetTestsByJobQuery(jobId));

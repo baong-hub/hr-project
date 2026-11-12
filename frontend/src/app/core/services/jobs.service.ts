@@ -23,7 +23,8 @@ export const jobsService = {
     api.patch(`/jobs/${id}/status`, { id, ...data }),
     
   trackJobView: (id: number): Promise<AxiosResponse<ApiResponse<boolean>>> => 
-    api.post(`/jobs/${id}/view`),
+    // Ghi nhận lượt xem chạy ngầm: không hiện toast thành công / lỗi cho người xem
+    api.post(`/jobs/${id}/view`, null, { headers: { 'X-Skip-Success-Toast': 'true', 'X-Skip-Error-Toast': 'true' } }),
     
   promoteJob: (id: number, packageType: string, notes?: string): Promise<AxiosResponse<ApiResponse<any>>> => 
     api.post(`/jobs/${id}/promote`, { packageType, notes }),

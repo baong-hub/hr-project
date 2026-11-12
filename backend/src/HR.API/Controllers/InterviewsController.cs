@@ -11,7 +11,7 @@ namespace HR.Api.Controllers;
 [ApiController]
 [Route("api/v1/interviews")]
 [Authorize]
-public class InterviewsController(IMediator mediator) : ControllerBase
+public class InterviewsController(IMediator mediator, HR.Application.Common.Interfaces.IUrlSigner urlSigner) : ControllerBase
 {
     /// <summary>
     /// EP-01: POST /api/v1/interviews — Lên lịch phỏng vấn mới
@@ -119,7 +119,7 @@ public class InterviewsController(IMediator mediator) : ControllerBase
     /// GET /api/v1/interviews/{id}/evaluations — Lấy danh sách đánh giá của buổi phỏng vấn
     /// </summary>
     [HttpGet("{id:int}/evaluations")]
-    [RequirePermission("interview:view", "job:manage")]
+    [RequirePermission("job:manage")] // Điểm/nhận xét nội bộ của hội đồng: không cho ứng viên xem
     public async Task<IActionResult> GetEvaluations(int id)
     {
         var result = await mediator.Send(new GetInterviewEvaluationsQuery(id));
@@ -130,10 +130,13 @@ public class InterviewsController(IMediator mediator) : ControllerBase
     /// GET /api/v1/interviews/{id}/calendar.ics — Tải file lịch iCalendar (.ics) cho Outlook/Apple Calendar
     /// </summary>
     [HttpGet("{id:int}/calendar.ics")]
-    [AllowAnonymous]
-    public async Task<IActionResult> DownloadIcs(int id)
+    [AllowAnonymous] // mở được từ email / ứng dụng lịch, nhưng bắt buộc token ký số (lấy qua calendar-sync)
+    public async Task<IActionResult> DownloadIcs(int id, [FromQuery] string? token)
     {
-        var result = await mediator.Send(new HR.Application.Interviews.Queries.GetInterviewCalendarSyncQuery(id));
+        if (!urlSigner.Verify(HR.Application.Interviews.Queries.GetInterviewCalendarSyncHandler.IcsLinkPurpose, id, token))
+            return NotFound("Không tìm thấy lịch phỏng vấn.");
+
+        var result = await mediator.Send(new HR.Application.Interviews.Queries.GetInterviewCalendarSyncQuery(id, AuthorizedByToken: true));
         if (result == null) return NotFound("Không tìm thấy lịch phỏng vấn.");
 
         var bytes = System.Text.Encoding.UTF8.GetBytes(result.IcsContent);

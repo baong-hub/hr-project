@@ -8,6 +8,16 @@ import {
 import styles from './EmployerDashboardPage.module.scss';
 import * as XLSX from 'xlsx';
 
+const JOB_STATUS_LABEL: Record<string, string> = {
+  PUBLISHED: 'Đang tuyển',
+  DRAFT: 'Bản nháp',
+  PENDING_REVIEW: 'Chờ duyệt',
+  PAUSED: 'Tạm dừng',
+  CLOSED: 'Đã đóng',
+  EXPIRED: 'Hết hạn',
+  REJECTED: 'Bị từ chối',
+};
+
 export const EmployerDashboardPage: React.FC = () => {
   const [summary, setSummary] = useState<EmployerSummary | null>(null);
   const [funnel, setFunnel] = useState<RecruitmentFunnel | null>(null);
@@ -62,7 +72,7 @@ export const EmployerDashboardPage: React.FC = () => {
       { 'Chỉ số KPI': 'Phỏng vấn đã hoàn thành', 'Giá trị': summary.completedInterviews || 0 },
       { 'Chỉ số KPI': 'Tổng số đề xuất Offer đã gửi', 'Giá trị': summary.totalOffers || 0 },
       { 'Chỉ số KPI': 'Tuyển dụng thành công (Hired)', 'Giá trị': summary.totalHired || 0 },
-      { 'Chỉ số KPI': 'Thời gian tuyển trung bình (Time-to-Hire)', 'Giá trị': `${summary.averageTimeToHireDays || 0} ngày` },
+      { 'Chỉ số KPI': 'Thời gian tuyển trung bình (Time-to-Hire)', 'Giá trị': summary.totalHired ? `${summary.averageTimeToHireDays ?? 0} ngày` : 'Chưa có người nhận việc' },
       { 'Chỉ số KPI': 'Tỷ lệ nhận việc (Offer Acceptance)', 'Giá trị': `${summary.offerAcceptanceRate || 0}%` },
     ];
 
@@ -246,7 +256,13 @@ export const EmployerDashboardPage: React.FC = () => {
               </div>
               <div className={styles.kpiInfo}>
                 <span className={styles.kpiLabel}>Time-to-Hire TB</span>
-                <span className={styles.kpiVal}>{summary.averageTimeToHireDays || 0} <small>ngày</small></span>
+                <span className={styles.kpiVal}>
+                  {!summary.totalHired
+                    ? <>— <small>chưa có người nhận việc</small></>
+                    : (summary.averageTimeToHireDays ?? 0) < 0.1
+                      ? <>&lt; 0.1 <small>ngày</small></>
+                      : <>{summary.averageTimeToHireDays} <small>ngày</small></>}
+                </span>
               </div>
             </div>
           </div>
@@ -288,21 +304,20 @@ export const EmployerDashboardPage: React.FC = () => {
             </div>
 
             <div className={styles.chartCard}>
-              <h3>Hiệu Suất Tuyển Dụng & Xu Hướng</h3>
-              <p className={styles.chartSubtitle}>Biểu đồ trực quan luồng ứng viên qua từng chặng</p>
+              <h3>Tỷ lệ giữ chân qua từng chặng</h3>
+              <p className={styles.chartSubtitle}>% hồ sơ (so với số đã nộp) đi tới mỗi chặng trong khoảng thời gian đã chọn</p>
               
               <div className={styles.svgContainer}>
                 <svg viewBox="0 0 400 200" width="100%" height="100%">
-                  <line x1="40" y1="20" x2="380" y2="20" stroke="var(--color-border-default)" strokeWidth="1" />
-                  <line x1="40" y1="60" x2="380" y2="60" stroke="var(--color-border-default)" strokeWidth="1" />
-                  <line x1="40" y1="100" x2="380" y2="100" stroke="var(--color-border-default)" strokeWidth="1" />
-                  <line x1="40" y1="140" x2="380" y2="140" stroke="var(--color-border-default)" strokeWidth="1" />
+                  {/* Lưới theo đúng thang của đường vẽ: 0% = y170, 100% = y50 */}
+                  {[100, 75, 50, 25].map((p) => (
+                    <g key={p}>
+                      <line x1="40" y1={170 - p * 1.2} x2="380" y2={170 - p * 1.2} stroke="var(--color-border-default)" strokeWidth="1" />
+                      <text x="8" y={174 - p * 1.2} fill="var(--color-text-muted)" fontSize="10">{p}%</text>
+                    </g>
+                  ))}
                   <line x1="40" y1="170" x2="380" y2="170" stroke="var(--color-border-strong)" strokeWidth="1.5" />
-
-                  <text x="15" y="25" fill="var(--color-text-muted)" fontSize="10">100%</text>
-                  <text x="15" y="65" fill="var(--color-text-muted)" fontSize="10">60%</text>
-                  <text x="15" y="105" fill="var(--color-text-muted)" fontSize="10">30%</text>
-                  <text x="15" y="145" fill="var(--color-text-muted)" fontSize="10">10%</text>
+                  <text x="8" y="174" fill="var(--color-text-muted)" fontSize="10">0%</text>
 
                   <text x="50" y="185" fill="var(--color-text-secondary)" fontSize="9">Nộp đơn</text>
                   <text x="110" y="185" fill="var(--color-text-secondary)" fontSize="9">Sàng lọc</text>
@@ -385,7 +400,7 @@ export const EmployerDashboardPage: React.FC = () => {
                           <span 
                             className={`${styles.statusBadge} ${j.status === 'PUBLISHED' ? styles.statusPublished : styles.statusOther}`}
                           >
-                            {j.status === 'PUBLISHED' ? 'Đang tuyển' : j.status}
+                            {JOB_STATUS_LABEL[j.status] ?? j.status}
                           </span>
                         </td>
                       </tr>

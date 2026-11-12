@@ -7,6 +7,7 @@ using HR.Application.Common.Models;
 using HR.Application.Common.Interfaces;
 using HR.Application.Companies.Dtos;
 using HR.Domain.Enums;
+using HR.Domain.Reference;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,32 +32,62 @@ public class GetCompaniesHandler : IRequestHandler<GetCompaniesQuery, PagedResul
         query = query.Where(c => c.VerificationStatus != CompanyVerificationStatus.REJECTED 
                               && c.VerificationStatus != CompanyVerificationStatus.SUSPENDED);
 
-        if (!string.IsNullOrEmpty(request.Search))
+        var page = Math.Max(1, request.Page);
+        var pageSize = Math.Clamp(request.PageSize, 1, 100);
+
+        if (!string.IsNullOrWhiteSpace(request.Search))
         {
+            // Collation utf8mb4_0900_ai_ci: không phân biệt hoa thường / dấu
             var search = request.Search.Trim().ToLower();
             query = query.Where(c => c.Name.ToLower().Contains(search) || (c.Description != null && c.Description.ToLower().Contains(search)));
         }
 
-        if (!string.IsNullOrWhiteSpace(request.Industry))
+        var hasIndustry = !string.IsNullOrWhiteSpace(request.Industry);
+        var hasProvince = !string.IsNullOrWhiteSpace(request.Province);
+
+        int total;
+        List<HR.Domain.Entities.Company> items;
+        if (!hasIndustry && !hasProvince)
         {
-            var ind = request.Industry.Trim().ToLower();
-            if (ind.Contains("khác") || ind == "other")
-            {
-                query = query.Where(c => c.Industry != null && (c.Industry.ToLower().Contains("khác") || c.Industry.ToLower().Contains("other")));
-            }
-            else
-            {
-                query = query.Where(c => c.Industry != null && (c.Industry.ToLower().Contains(ind) || ind.Contains(c.Industry.ToLower())));
-            }
+            total = await query.CountAsync(cancellationToken);
+            items = await query
+                .OrderByDescending(c => c.CreatedAt)
+                .ThenByDescending(c => c.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
         }
+        else
+        {
+            // Ngành / địa chỉ là văn bản tự do (mã ngành, mã tỉnh trong DB chưa chuẩn): lọc trên bộ cột nhẹ trong bộ nhớ
+            // theo đúng mã chuẩn của /meta, rồi mới phân trang để tổng số và trang khớp kết quả lọc
+            var categoryCode = CompanyFilterMatcher.ResolveCategoryCode(request.Industry);
+            var industryText = hasIndustry ? AdministrativeReference.Normalize(request.Industry) : string.Empty;
+            var provinceCode = CompanyFilterMatcher.ResolveProvinceCode(request.Province);
 
-        var total = await query.CountAsync(cancellationToken);
+            var light = await query
+                .OrderByDescending(c => c.CreatedAt)
+                .ThenByDescending(c => c.Id)
+                .Select(c => new { c.Id, c.Industry, c.IndustryCode, c.Address, c.AddressList, c.ProvinceCode })
+                .ToListAsync(cancellationToken);
 
-        var items = await query
-            .OrderByDescending(c => c.CreatedAt)
-            .Skip((request.Page - 1) * request.PageSize)
-            .Take(request.PageSize)
-            .ToListAsync(cancellationToken);
+            var matchedIds = light
+                .Where(c => !hasIndustry || (categoryCode != null
+                    ? CompanyFilterMatcher.MatchesCategory(categoryCode, c.Industry, c.IndustryCode)
+                    : AdministrativeReference.Normalize(c.Industry).Contains(industryText)))
+                .Where(c => !hasProvince || (provinceCode != null
+                    && CompanyFilterMatcher.MatchesProvince(provinceCode, c.ProvinceCode, c.Address, c.AddressList)))
+                .Select(c => c.Id)
+                .ToList();
+
+            total = matchedIds.Count;
+            var pageIds = matchedIds.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+            items = pageIds.Count == 0
+                ? new List<HR.Domain.Entities.Company>()
+                : (await _context.Companies.AsNoTracking().Where(c => pageIds.Contains(c.Id)).ToListAsync(cancellationToken))
+                    .OrderBy(c => pageIds.IndexOf(c.Id))
+                    .ToList();
+        }
 
         var userId = _currentUserService.UserId;
         var companyDtos = new List<CompanyDto>();
@@ -102,8 +133,8 @@ public class GetCompaniesHandler : IRequestHandler<GetCompaniesQuery, PagedResul
             Items = companyDtos,
             Meta = new PagingMeta
             {
-                Page = request.Page,
-                PageSize = request.PageSize,
+                Page = page,
+                PageSize = pageSize,
                 Total = total
             }
         };

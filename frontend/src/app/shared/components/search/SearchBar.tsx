@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
 import {
@@ -6,7 +6,9 @@ import {
   type ProvinceItem,
   type IndustryItem,
   STATIC_PROVINCES,
-  STATIC_INDUSTRIES
+  STATIC_INDUSTRIES,
+  canonicalIndustryCode,
+  canonicalProvinceCode
 } from '../../../core/services/meta.service';
 import { IndustrySelect } from './IndustrySelect';
 import { ProvinceSelect } from './ProvinceSelect';
@@ -14,12 +16,14 @@ import styles from './SearchBar.module.scss';
 
 export interface SearchBarProps {
   onSearch?: (params: { q: string; industries: string[]; provinces: string[]; mode?: string }) => void;
+  onChangeParams?: (params: { q: string; industries: string[]; provinces: string[]; mode?: string }) => void;
   className?: string;
   autoSyncUrl?: boolean;
 }
 
 export const SearchBar: React.FC<SearchBarProps> = ({
   onSearch,
+  onChangeParams,
   className,
   autoSyncUrl = true
 }) => {
@@ -55,14 +59,15 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
     const indStr = searchParams.get('industry') || searchParams.get('industries') || searchParams.get('category') || '';
     if (indStr) {
-      setSelectedIndustries(indStr.split(',').map((s) => s.trim()).filter(Boolean));
+      // Mã cũ (IT, SALES...) quy về mã chuẩn để ô chọn ngành hiển thị đúng
+      setSelectedIndustries(indStr.split(',').map((s) => canonicalIndustryCode(s)).filter(Boolean));
     } else {
       setSelectedIndustries([]);
     }
 
     const provStr = searchParams.get('province') || searchParams.get('provinces') || searchParams.get('location') || searchParams.get('city') || '';
     if (provStr) {
-      setSelectedProvinces(provStr.split(',').map((s) => s.trim()).filter(Boolean));
+      setSelectedProvinces(provStr.split(',').map((s) => canonicalProvinceCode(s)).filter(Boolean));
     } else {
       setSelectedProvinces([]);
     }
@@ -70,6 +75,23 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     const modeStr = searchParams.get('mode') || searchParams.get('workMode') || '';
     setIsRemote(modeStr.toLowerCase() === 'remote');
   }, [searchParams, autoSyncUrl]);
+
+  // Giữ callback mới nhất trong ref: parent thường truyền arrow function inline (đổi mỗi lần render),
+  // nếu đưa vào deps thì effect dưới chạy mỗi render -> parent setState -> render lại -> vòng lặp vô hạn
+  const onChangeParamsRef = useRef(onChangeParams);
+  useEffect(() => {
+    onChangeParamsRef.current = onChangeParams;
+  });
+
+  // Notify onChangeParams whenever internal filter state changes
+  useEffect(() => {
+    onChangeParamsRef.current?.({
+      q: keyword.trim(),
+      industries: selectedIndustries,
+      provinces: selectedProvinces,
+      mode: isRemote ? 'remote' : undefined
+    });
+  }, [keyword, selectedIndustries, selectedProvinces, isRemote]);
 
   const toggleIndustry = (code: string) => {
     setSelectedIndustries((prev) =>
@@ -86,24 +108,39 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
+    const currentParams = {
+      q: keyword.trim(),
+      industries: selectedIndustries,
+      provinces: selectedProvinces,
+      mode: isRemote ? 'remote' : undefined
+    };
+
     if (onSearch) {
-      onSearch({
-        q: keyword.trim(),
-        industries: selectedIndustries,
-        provinces: selectedProvinces,
-        mode: isRemote ? 'remote' : undefined
-      });
+      onSearch(currentParams);
     }
 
     if (autoSyncUrl) {
-      const next = new URLSearchParams();
+      const onJobsPage = window.location.pathname === '/jobs';
+      // Đang ở /jobs: giữ bộ lọc sidebar (lương, kinh nghiệm, sắp xếp...), chỉ thay 3 ô của thanh tìm kiếm
+      const next = onJobsPage ? new URLSearchParams(searchParams) : new URLSearchParams();
+      ['q', 'keyword', 'search', 'industry', 'industries', 'category', 'province', 'provinces', 'location', 'city'].forEach(
+        (k) => next.delete(k)
+      );
       if (keyword.trim()) next.set('q', keyword.trim());
       if (selectedIndustries.length > 0) next.set('industry', selectedIndustries.join(','));
       if (selectedProvinces.length > 0) next.set('province', selectedProvinces.join(','));
-      if (isRemote) next.set('mode', 'remote');
+      const currentMode = (next.get('mode') || next.get('workMode') || '').toLowerCase();
+      if (isRemote) {
+        next.delete('workMode');
+        next.set('mode', 'remote');
+      } else if (currentMode === 'remote') {
+        // Bỏ tick "Làm từ xa" thì gỡ lọc remote; chế độ khác chọn ở sidebar thì giữ
+        next.delete('mode');
+        next.delete('workMode');
+      }
+      next.set('page', '1');
 
-      // If we are already on /jobs, update search params; otherwise navigate to /jobs
-      if (window.location.pathname === '/jobs') {
+      if (onJobsPage) {
         setSearchParams(next);
       } else {
         navigate(`/jobs?${next.toString()}`);
@@ -117,7 +154,11 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     setSelectedProvinces([]);
     setIsRemote(false);
     if (autoSyncUrl && window.location.pathname === '/jobs') {
-      setSearchParams(new URLSearchParams());
+      // Xóa lọc: bỏ mọi điều kiện (cả sidebar), chỉ giữ cách sắp xếp
+      const next = new URLSearchParams();
+      const sort = searchParams.get('sort');
+      if (sort) next.set('sort', sort);
+      setSearchParams(next);
     }
   };
 

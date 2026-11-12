@@ -156,4 +156,58 @@ public class SubscriptionsTests : IDisposable
         sub!.PlanName.Should().Be(SubscriptionPlan.BUSINESS);
         sub.MaxJobs.Should().Be(50);
     }
+
+    [Fact]
+    public async Task HandlePaymentWebhook_WhenReplayed_ShouldNotExtendSubscriptionTwice()
+    {
+        // Arrange
+        _context.Companies.Add(new Company { Id = 30, Name = "Replay Corp" });
+        await _context.SaveChangesAsync();
+
+        var handler = new HandlePaymentWebhookCommandHandler(_context, _emailService, _configuration, _logger);
+        var webhook = new PaymentWebhookRequest { OrderId = "HR_SUB_30_123456789_PRO", Amount = 1990000, Status = "PAID" };
+
+        // Act
+        await handler.Handle(new HandlePaymentWebhookCommand(webhook, WebhookSecret), CancellationToken.None);
+        var endDateAfterFirst = (await _context.CompanySubscriptions.FirstAsync(s => s.CompanyId == 30)).EndDate;
+        var replayResult = await handler.Handle(new HandlePaymentWebhookCommand(webhook, WebhookSecret), CancellationToken.None);
+
+        // Assert
+        replayResult.Should().BeTrue();
+        var sub = await _context.CompanySubscriptions.FirstAsync(s => s.CompanyId == 30);
+        sub.EndDate.Should().Be(endDateAfterFirst);
+    }
+
+    [Fact]
+    public async Task HandlePaymentWebhook_WhenAmountDoesNotMatchPlan_ShouldThrowBadRequest()
+    {
+        // Arrange
+        _context.Companies.Add(new Company { Id = 40, Name = "Cheap Corp" });
+        await _context.SaveChangesAsync();
+
+        var handler = new HandlePaymentWebhookCommandHandler(_context, _emailService, _configuration, _logger);
+        var webhook = new PaymentWebhookRequest { OrderId = "HR_SUB_40_123456789_ENTERPRISE", Amount = 1000, Status = "PAID" };
+
+        // Act
+        Func<Task> act = async () => await handler.Handle(new HandlePaymentWebhookCommand(webhook, WebhookSecret), CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<BadRequestException>();
+    }
+
+    [Fact]
+    public async Task HandlePaymentWebhook_WhenSecretNotConfigured_ShouldFailClosed()
+    {
+        // Arrange: secret rỗng -> không được chấp nhận chữ ký HMAC tính bằng key rỗng
+        var emptyConfig = Substitute.For<IConfiguration>();
+        emptyConfig["Payment:WebhookSecret"].Returns("");
+        var handler = new HandlePaymentWebhookCommandHandler(_context, _emailService, emptyConfig, _logger);
+        var webhook = new PaymentWebhookRequest { OrderId = "HR_SUB_50_123456789_PRO", Amount = 1990000, Status = "PAID" };
+
+        // Act
+        Func<Task> act = async () => await handler.Handle(new HandlePaymentWebhookCommand(webhook, ""), CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
 }

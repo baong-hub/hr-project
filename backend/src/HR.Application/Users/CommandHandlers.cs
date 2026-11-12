@@ -3,12 +3,11 @@ using HR.Application.Common.Interfaces;
 using HR.Domain.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Processing;
+using HR.Application.Common.Helpers;
 
 namespace HR.Application.Users;
 
-public class CreateUserCommandHandler(IApplicationDbContext context, IPasswordHasher passwordHasher, IEncryptionService encryptionService)
+public class CreateUserCommandHandler(IApplicationDbContext context, IPasswordHasher passwordHasher)
     : IRequestHandler<CreateUserCommand, int>
 {
     public async Task<int> Handle(CreateUserCommand request, CancellationToken cancellationToken)
@@ -76,29 +75,37 @@ public class CreateUserCommandHandler(IApplicationDbContext context, IPasswordHa
         }
 
         await context.SaveChangesAsync(cancellationToken);
-        
-        context.EncryptedData.Add(new EncryptedData
-        {
-            ModuleName = "user",
-            EntityId = user.Id,
-            FieldName = "password",
-            EncryptedValue = encryptionService.Encrypt(request.Password),
-            CreatedAt = DateTime.Now,
-            UpdatedAt = DateTime.Now
-        });
-        await context.SaveChangesAsync(cancellationToken);
-        
+
+        // Chỉ lưu bcrypt hash: không lưu bản mã hóa 2 chiều của mật khẩu (không ai, kể cả admin, xem lại được)
         return user.Id;
     }
 }
 
-public class UpdateUserCommandHandler(IApplicationDbContext context)
+public class UpdateUserCommandHandler(IApplicationDbContext context, ICurrentUserService currentUserService, ISessionValidationService sessionValidationService)
     : IRequestHandler<UpdateUserCommand>
 {
     public async Task Handle(UpdateUserCommand request, CancellationToken cancellationToken)
     {
         var user = await context.Users.FirstOrDefaultAsync(u => u.Id == request.Id, cancellationToken)
             ?? throw new NotFoundException("USER_NOT_FOUND", "Không tìm thấy tài khoản.");
+
+        // Chống leo thang đặc quyền: giống AssignUserRolesCommandHandler, chỉ Super Admin được đổi loại tài khoản
+        // hoặc gán vai trò có cấp cao hơn cấp của chính mình
+        if (!currentUserService.IsSuperAdmin)
+        {
+            if (request.AccountType != user.AccountType)
+                throw new ForbiddenException("ACCOUNT_TYPE_FORBIDDEN", "Bạn không có quyền thay đổi loại tài khoản.");
+
+            if (request.RoleIds?.Any() == true)
+            {
+                var higherRoles = await context.Roles
+                    .Where(r => request.RoleIds.Contains(r.Id) && r.Level < currentUserService.MinRoleLevel)
+                    .Select(r => r.Name)
+                    .ToListAsync(cancellationToken);
+                if (higherRoles.Count > 0)
+                    throw new ForbiddenException("ROLE_LEVEL_INVALID", $"Bạn không có quyền gán các vai trò có cấp cao hơn cấp của bạn: {string.Join(", ", higherRoles)}");
+            }
+        }
 
         if (!string.IsNullOrEmpty(request.Email) && await context.Users.AnyAsync(u => u.Email == request.Email && u.Id != request.Id, cancellationToken))
             throw new ConflictException("EMAIL_EXISTS", "Email đã tồn tại.");
@@ -110,6 +117,8 @@ public class UpdateUserCommandHandler(IApplicationDbContext context)
         user.AccountType = request.AccountType;
         user.SiteId = request.SiteId;
         user.IsActive = request.IsActive;
+        if (!request.IsActive)
+            await context.RevokeAllSessionsAsync(sessionValidationService, user.Id, currentUserService.UserId, cancellationToken);
 
         // Cập nhật danh sách site có quyền truy cập: Xóa cũ, thêm mới
         var existingSites = await context.UserSites.Where(us => us.UserId == user.Id).ToListAsync(cancellationToken);
@@ -171,7 +180,7 @@ public class UpdateUserCommandHandler(IApplicationDbContext context)
     }
 }
 
-public class DeleteUserCommandHandler(IApplicationDbContext context)
+public class DeleteUserCommandHandler(IApplicationDbContext context, ICurrentUserService currentUserService, ISessionValidationService sessionValidationService)
     : IRequestHandler<DeleteUserCommand>
 {
     public async Task Handle(DeleteUserCommand request, CancellationToken cancellationToken)
@@ -180,11 +189,12 @@ public class DeleteUserCommandHandler(IApplicationDbContext context)
             ?? throw new NotFoundException("USER_NOT_FOUND", "Không tìm thấy tài khoản.");
 
         user.IsActive = false;
+        await context.RevokeAllSessionsAsync(sessionValidationService, user.Id, currentUserService.UserId, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
     }
 }
 
-public class ResetPasswordCommandHandler(IApplicationDbContext context, IPasswordHasher passwordHasher, IEncryptionService encryptionService)
+public class ResetPasswordCommandHandler(IApplicationDbContext context, IPasswordHasher passwordHasher, ICurrentUserService currentUserService, ISessionValidationService sessionValidationService)
     : IRequestHandler<ResetPasswordCommand>
 {
     public async Task Handle(ResetPasswordCommand request, CancellationToken cancellationToken)
@@ -193,27 +203,7 @@ public class ResetPasswordCommandHandler(IApplicationDbContext context, IPasswor
             ?? throw new NotFoundException("USER_NOT_FOUND", "Không tìm thấy tài khoản.");
 
         user.PasswordHash = passwordHasher.Hash(request.NewPassword);
-
-        var encryptedData = await context.EncryptedData
-            .FirstOrDefaultAsync(x => x.ModuleName == "user" && x.EntityId == user.Id && x.FieldName == "password", cancellationToken);
-
-        if (encryptedData == null)
-        {
-            context.EncryptedData.Add(new EncryptedData
-            {
-                ModuleName = "user",
-                EntityId = user.Id,
-                FieldName = "password",
-                EncryptedValue = encryptionService.Encrypt(request.NewPassword),
-                CreatedAt = DateTime.Now,
-                UpdatedAt = DateTime.Now
-            });
-        }
-        else
-        {
-            encryptedData.EncryptedValue = encryptionService.Encrypt(request.NewPassword);
-            encryptedData.UpdatedAt = DateTime.Now;
-        }
+        await context.RevokeAllSessionsAsync(sessionValidationService, user.Id, currentUserService.UserId, cancellationToken);
 
         await context.SaveChangesAsync(cancellationToken);
     }
@@ -230,18 +220,13 @@ public class UploadUserAvatarCommandHandler(IApplicationDbContext context, IWebH
         var folder = Path.Combine(envAccessor.WebRootPath, "uploads", "avatars", request.UserId.ToString());
         Directory.CreateDirectory(folder);
 
-        var ext = Path.GetExtension(request.FileName).ToLowerInvariant();
-        var fileName = $"avatar_{DateTime.Now:yyyyMMddHHmmss}{ext}";
-        var filePath = Path.Combine(folder, fileName);
+        // Resize avatar 300x300 (crop giữa) và luôn lưu PNG: không dùng đuôi file do client gửi
+        var png = AvatarImageProcessor.CropAndResizeToPng(request.FileStream, 300)
+            ?? throw new BadRequestException("INVALID_IMAGE", "File tải lên không phải ảnh hợp lệ.");
 
-        // Resize avatar 300x300
-        using var image = await Image.LoadAsync(request.FileStream, cancellationToken);
-        image.Mutate(x => x.Resize(new ResizeOptions
-        {
-            Size = new Size(300, 300),
-            Mode = ResizeMode.Crop
-        }));
-        await image.SaveAsync(filePath, cancellationToken);
+        var fileName = $"avatar_{DateTime.Now:yyyyMMddHHmmss}.png";
+        var filePath = Path.Combine(folder, fileName);
+        await File.WriteAllBytesAsync(filePath, png, cancellationToken);
 
         var relativeUrl = $"/uploads/avatars/{request.UserId}/{fileName}";
         user.AvatarUrl = relativeUrl;
@@ -251,11 +236,15 @@ public class UploadUserAvatarCommandHandler(IApplicationDbContext context, IWebH
     }
 }
 
-public class AssignUserDirectPermissionsCommandHandler(IApplicationDbContext context)
+public class AssignUserDirectPermissionsCommandHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
     : IRequestHandler<AssignUserDirectPermissionsCommand>
 {
     public async Task Handle(AssignUserDirectPermissionsCommand request, CancellationToken cancellationToken)
     {
+        // Cấp quyền trực tiếp vượt qua mọi vai trò -> chỉ Super Admin (tránh tự cấp system:config cho mình)
+        if (!currentUserService.IsSuperAdmin)
+            throw new ForbiddenException("PERMISSION_ASSIGN_FORBIDDEN", "Chỉ Super Admin được cấp quyền trực tiếp cho tài khoản.");
+
         var user = await context.Users.FirstOrDefaultAsync(u => u.Id == request.UserId, cancellationToken)
             ?? throw new NotFoundException("USER_NOT_FOUND", "Không tìm thấy tài khoản.");
 

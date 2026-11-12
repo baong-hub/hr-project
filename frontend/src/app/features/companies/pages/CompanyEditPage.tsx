@@ -6,6 +6,7 @@ import { authService } from '../../../core/services/auth.service';
 import styles from './CompanyEditPage.module.scss';
 import { FormField } from '../../../shared/components/form-field/FormField';
 import { IndustrySelect } from '../../../shared/components/search/IndustrySelect';
+import { RecruiterTeamSection } from '../components/RecruiterTeamSection';
 
 export const CompanyEditPage: React.FC = () => {
   const { t } = useTranslation();
@@ -38,11 +39,14 @@ export const CompanyEditPage: React.FC = () => {
   const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const sizeRanges = ['10-50', '50-100', '100-500', '500-1000', '1000+'];
+  // Cùng định dạng với dữ liệu đang lưu (vd '1000-5000 nhân viên'); trước đây danh sách khác hẳn nên ô luôn trống
+  // và lưu lại sẽ hạ quy mô công ty lớn về '1000+'
+  const sizeRanges = ['1-10', '10-50', '50-100', '100-500', '500-1000', '1000-5000', '5000-10,000', '10,000+'];
+  const sizeKey = (v: string) => v.replace(/\s*nhân viên\s*$/i, '').replace(/\s+/g, '').trim();
 
   useEffect(() => {
     if (!companyId) {
-      setError(t('companies.empty_title', 'Tài khoản của bạn chưa được liên kết với bất kỳ doanh nghiệp nào.'));
+      setError(t('companies.not_linked', 'Tài khoản của bạn chưa được liên kết với bất kỳ doanh nghiệp nào.'));
       setLoading(false);
       return;
     }
@@ -60,7 +64,9 @@ export const CompanyEditPage: React.FC = () => {
           setBannerUrl(companyData.bannerUrl || '');
           setDescription(companyData.description || '');
           setWebsite(companyData.website || '');
-          setSizeRange(companyData.sizeRange || '');
+          // Chuẩn hoá về khoá trong danh sách ('1000-5000 nhân viên' => '1000-5000'); giá trị lạ giữ nguyên
+          const storedSize = companyData.sizeRange || '';
+          setSizeRange(sizeRanges.find((s) => sizeKey(s) === sizeKey(storedSize)) ?? storedSize);
           setIndustry(companyData.industry || '');
           setVideoUrl(companyData.videoUrl || '');
           if (companyData.officeGallery) {
@@ -84,7 +90,7 @@ export const CompanyEditPage: React.FC = () => {
           setError(response.data.error?.message || t('companies.empty_title', 'Không thể lấy thông tin doanh nghiệp.'));
         }
       } catch (err: any) {
-        setError(err?.response?.data?.error?.message || t('common.fail', 'Có lỗi xảy ra khi tải thông tin doanh nghiệp.'));
+        setError(err?.response?.data?.error?.message || t('companies.load_error', 'Có lỗi xảy ra khi tải thông tin doanh nghiệp.'));
       } finally {
         setLoading(false);
       }
@@ -131,7 +137,7 @@ export const CompanyEditPage: React.FC = () => {
 
     const validAddresses = addresses.filter((a) => a.trim() !== '');
     if (validAddresses.length === 0) {
-      alert(t('companies.label_office_addresses', 'Vui lòng nhập ít nhất một địa điểm văn phòng.'));
+      alert(t('companies.office_required', 'Vui lòng nhập ít nhất một địa điểm văn phòng.'));
       return;
     }
 
@@ -144,7 +150,8 @@ export const CompanyEditPage: React.FC = () => {
         bannerUrl: bannerUrl.trim() || undefined,
         description: description.trim() || undefined,
         website: website.trim() || undefined,
-        sizeRange,
+        // Lưu kèm đơn vị như dữ liệu hiện có để trang công ty hiển thị thống nhất
+        sizeRange: sizeRanges.includes(sizeRange) ? `${sizeRange} nhân viên` : sizeRange,
         industry,
         addressList: validAddresses.join('\n'),
         benefits: benefits.trim() || undefined,
@@ -220,7 +227,7 @@ export const CompanyEditPage: React.FC = () => {
               />
               {logoUrl && (
                 <div className={styles.logoPreviewRow}>
-                  <span className={styles.previewLabel}>{t('common.show', 'Xem trước Logo')}:</span>
+                  <span className={styles.previewLabel}>{t('companies.preview_logo', 'Xem trước Logo')}:</span>
                   <img src={logoUrl} alt="Logo Preview" className={styles.logoImg} onError={(e) => e.currentTarget.style.display = 'none'} />
                 </div>
               )}
@@ -235,7 +242,7 @@ export const CompanyEditPage: React.FC = () => {
               />
               {bannerUrl && (
                 <div className={styles.bannerPreviewBox}>
-                  <span className={styles.previewLabel}>{t('common.show', 'Xem trước Banner')}:</span>
+                  <span className={styles.previewLabel}>{t('companies.preview_banner', 'Xem trước Banner')}:</span>
                   <img src={bannerUrl} alt="Banner Preview" className={styles.bannerImg} onError={(e) => e.currentTarget.style.display = 'none'} />
                 </div>
               )}
@@ -267,9 +274,10 @@ export const CompanyEditPage: React.FC = () => {
                 onChange={(e) => setSizeRange(e.target.value)}
                 options={[
                   { value: '', label: t('common.select_empty', '-- Chọn quy mô --') },
+                  ...(sizeRange && !sizeRanges.includes(sizeRange) ? [{ value: sizeRange, label: sizeRange }] : []),
                   ...sizeRanges.map((sz) => ({
                     value: sz,
-                    label: `${sz} ${t('common.records', 'nhân viên')}`
+                    label: `${sz} ${t('companies.size_unit', 'nhân viên')}`
                   }))
                 ]}
               />
@@ -408,6 +416,9 @@ export const CompanyEditPage: React.FC = () => {
           </button>
         </div>
       </form>
+
+      {/* Đội tuyển dụng: thêm / vô hiệu hóa thành viên, giới hạn theo gói dịch vụ */}
+      <RecruiterTeamSection />
     </div>
   );
 };

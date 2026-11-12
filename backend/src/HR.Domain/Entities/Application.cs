@@ -16,7 +16,7 @@ public class Application : BaseEntity
     public string? AiGapsJson { get; set; }
     public DateTime? AiEvaluatedAt { get; set; }
     public DateTime? ViewedAt { get; set; }
-    public DateTime AppliedAt { get; set; } = DateTime.UtcNow;
+    public DateTime AppliedAt { get; set; } = DateTime.Now;
 
     // Navigation
     public Job Job { get; set; } = null!;

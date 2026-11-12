@@ -1,7 +1,9 @@
 using System.Threading.Tasks;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
+using HR.Infrastructure.Security;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using HR.Application.Common.Models;
 using HR.Application.Auth.Dtos;
 using HR.Application.Auth.Commands.RegisterCandidate;
@@ -14,6 +16,7 @@ namespace HR.Api.Controllers;
 
 [ApiController]
 [Route("api/v1/auth")]
+[EnableRateLimiting("AuthLimiter")]
 public class AuthController : ControllerBase
 {
     private readonly IMediator _mediator;
@@ -105,11 +108,54 @@ public class AuthController : ControllerBase
     }
 
     [HttpGet("menus")]
+    [DisableRateLimiting]
     [Authorize]
     public async Task<IActionResult> GetAuthorizedMenus()
     {
         var result = await _mediator.Send(new HR.Application.Auth.Queries.GetAuthorizedMenus.GetAuthorizedMenusQuery());
         return Ok(ApiResponse<System.Collections.Generic.IEnumerable<HR.Application.Auth.Queries.GetAuthorizedMenus.MenuDto>>.Ok(result));
+    }
+
+    [HttpGet("me")]
+    [DisableRateLimiting]
+    [Authorize]
+    public async Task<IActionResult> GetMe()
+    {
+        var result = await _mediator.Send(new HR.Application.Auth.Queries.GetCurrentUserInfo.GetCurrentUserInfoQuery());
+        return Ok(ApiResponse<UserInfoDto>.Ok(result));
+    }
+
+    // --- Quản lý phiên đăng nhập (trang Quản lý người dùng) ---
+
+    [HttpGet("sessions")]
+    [DisableRateLimiting]
+    [RequirePermission("user:view")]
+    public async Task<IActionResult> GetActiveSessions([FromQuery] string? search, [FromQuery] int? userId,
+        [FromServices] HR.Application.Common.Interfaces.ICurrentUserService currentUser)
+    {
+        var result = await _mediator.Send(new HR.Application.Auth.Sessions.GetActiveSessionsQuery(search, userId, currentUser.SessionId));
+        return Ok(result);
+    }
+
+    [HttpDelete("sessions/{sessionId}")]
+    [DisableRateLimiting]
+    [RequirePermission("user:update")]
+    public async Task<IActionResult> RevokeSession(string sessionId,
+        [FromServices] HR.Application.Common.Interfaces.ICurrentUserService currentUser)
+    {
+        var result = await _mediator.Send(new HR.Application.Auth.Sessions.RevokeSessionCommand(sessionId, currentUser.UserId));
+        return Ok(result);
+    }
+
+    [HttpDelete("sessions/user/{userId:int}")]
+    [DisableRateLimiting]
+    [RequirePermission("user:update")]
+    public async Task<IActionResult> RevokeAllUserSessions(int userId, [FromQuery] bool exceptCurrent,
+        [FromServices] HR.Application.Common.Interfaces.ICurrentUserService currentUser)
+    {
+        var result = await _mediator.Send(new HR.Application.Auth.Sessions.RevokeAllUserSessionsCommand(
+            userId, currentUser.UserId, exceptCurrent ? currentUser.SessionId : null));
+        return Ok(result);
     }
 }
 

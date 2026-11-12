@@ -3,7 +3,6 @@ import { Outlet, useNavigate, useLocation, useSearchParams, Link } from 'react-r
 import { useTranslation } from 'react-i18next';
 import {
   Menu,
-  MapPin,
   ChevronRight,
   MessageSquare,
   Bookmark,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Sidebar } from '../Sidebar/Sidebar';
 import { authService } from '../../services/auth.service';
+import { isPublicPath as checkPublicPath } from '../../config/publicRoutes';
 import { profileService } from '../../services/profile.service';
 import { toast } from '../../services/toast.service';
 import { ThemeToggle } from '../../../features/user-settings/components/ThemeToggle/ThemeToggle';
@@ -29,13 +29,50 @@ export const AppShell: React.FC = () => {
 
   const [collapsed, setCollapsed] = useState(false);
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
+  const profileRef = useRef<HTMLDivElement>(null);
+
+  // Mobile / tablet (< 1024px, khớp breakpoint trong SCSS): sidebar thành drawer ẩn, mở bằng hamburger
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 1023px)').matches);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+      if (!e.matches) setMobileNavOpen(false);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  const toggleNav = () => (isMobile ? setMobileNavOpen((o) => !o) : setCollapsed((c) => !c));
+
+  // Đóng drawer + menu tài khoản khi chuyển trang
+  useEffect(() => {
+    setMobileNavOpen(false);
+    setShowProfileDropdown(false);
+  }, [location.pathname]);
+
+  // Đóng menu tài khoản khi bấm ra ngoài
+  useEffect(() => {
+    if (!showProfileDropdown) return;
+    const onDown = (e: MouseEvent) => {
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) setShowProfileDropdown(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [showProfileDropdown]);
   const [currentUser, setCurrentUser] = useState<any>(() => authService.getUser());
   const [isAuth, setIsAuth] = useState<boolean>(() => authService.isAuthenticated());
 
   // Scroll to top on route change
   useEffect(() => {
+    // Link có #anchor (vd /contact#faq): cuộn tới phần tử sau khi trang lazy render xong; không có thì về đầu trang
+    if (location.hash) {
+      const id = decodeURIComponent(location.hash.slice(1));
+      const timer = window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+      return () => window.clearTimeout(timer);
+    }
     workspaceRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [location.pathname]);
+  }, [location.pathname, location.hash]);
 
   useEffect(() => {
     const syncUser = () => {
@@ -47,7 +84,15 @@ export const AppShell: React.FC = () => {
 
     // Fetch latest profile from API to guarantee full name and avatar are synced if authenticated
     if (authService.isAuthenticated()) {
-      profileService.getProfile().then(res => {
+      // Đồng bộ lại vai trò / quyền / companyId từ /auth/me: phiên đăng nhập cũ có thể thiếu trường mới
+      // (vd companyId cho trang Cập nhật doanh nghiệp) hoặc giữ quyền đã đổi. Gộp đè lên bản đang lưu.
+      const before = authService.getUser() || {};
+      authService.getCurrentUser().then((fresh) => {
+        if (!fresh) return;
+        const merged = { ...before, ...fresh };
+        localStorage.setItem('user', JSON.stringify(merged));
+        setCurrentUser(merged);
+      }).catch(() => {}).finally(() => profileService.getProfile().then(res => {
         if (res.success && res.data) {
           const stored = authService.getUser() || {};
           const updated = {
@@ -59,7 +104,7 @@ export const AppShell: React.FC = () => {
           localStorage.setItem('user', JSON.stringify(updated));
           setCurrentUser(updated);
         }
-      }).catch(() => {});
+      }).catch(() => {}));
     }
 
     return () => {
@@ -83,34 +128,26 @@ export const AppShell: React.FC = () => {
 
   const handleLogout = async () => {
     await authService.logout();
-    navigate('/auth/login', { replace: true });
+    // Đang ở trang công khai thì ở lại xem tiếp với tư cách khách (tải lại để xoá state riêng của người dùng
+    // như việc đã lưu, nút ứng tuyển...); trang nội bộ thì về đăng nhập
+    if (checkPublicPath(location.pathname)) window.location.replace(location.pathname + location.search);
+    else navigate('/auth/login', { replace: true });
   };
 
   const isEmployer = (roles.includes('Nhà tuyển dụng') || userRole === 'EMPLOYER' || userRole === 'HR_MANAGER' || userRole === 'ADMIN');
   const forcePublic = searchParams.get('view') === 'public';
 
-  const isPublicPath = 
-    location.pathname === '/' ||
-    location.pathname === '/jobs' ||
-    location.pathname.startsWith('/jobs/') ||
-    location.pathname === '/cvs' ||
-    location.pathname === '/companies' ||
-    location.pathname.startsWith('/companies/') ||
-    location.pathname === '/blog' ||
-    location.pathname.startsWith('/blog/') ||
-    location.pathname === '/salary-insights' ||
-    location.pathname === '/pricing' ||
-    location.pathname === '/about' ||
-    location.pathname === '/contact' ||
-    location.pathname === '/privacy' ||
-    location.pathname === '/terms';
+  const isPublicPath = checkPublicPath(location.pathname);
 
   const isPublicView = isPublicPath && (!isEmployer || location.pathname !== '/jobs' || forcePublic);
 
   return (
     <div className={styles.appShell}>
       {/* Sidebar Layout */}
-      <Sidebar expanded={!collapsed} onToggle={() => setCollapsed(!collapsed)} />
+      <Sidebar expanded={!collapsed} onToggle={toggleNav} mobileOpen={isMobile && mobileNavOpen} />
+      {isMobile && mobileNavOpen && (
+        <div className={styles.mobileOverlay} onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
+      )}
 
       {/* Main Area */}
       <div className={`${styles.mainContainer} ${!collapsed ? styles.expanded : ''}`}>
@@ -118,17 +155,15 @@ export const AppShell: React.FC = () => {
         <header className={styles.header}>
           <div className={styles.headerLeft}>
             <button
-              onClick={() => setCollapsed(!collapsed)}
+              type="button"
+              onClick={toggleNav}
               className={styles.hamburgerBtn}
               title="Menu"
+              aria-label="Mở / thu gọn menu"
+              aria-expanded={isMobile ? mobileNavOpen : !collapsed}
             >
               <Menu size={20} />
             </button>
-            <div className={styles.siteSelector}>
-              <MapPin size={16} className={styles.pinIcon} />
-              <span>{t('header.default_site', 'Default Site')}</span>
-              <ChevronRight size={12} className={styles.dropdownArrow} />
-            </div>
           </div>
 
           {/* Header Right Widgets */}
@@ -204,7 +239,7 @@ export const AppShell: React.FC = () => {
                 </div>
 
                 {/* Profile Dropdown */}
-                <div className={styles.profileWidget}>
+                <div className={styles.profileWidget} ref={profileRef}>
                   <button
                     onClick={() => setShowProfileDropdown(!showProfileDropdown)}
                     className={styles.profileBtn}
@@ -244,7 +279,7 @@ export const AppShell: React.FC = () => {
       </div>
 
       {/* Floating AI Chat Assistant */}
-      <AiChatWidget />
+      <AiChatWidget isAuthenticated={isAuth} />
     </div>
   );
 };

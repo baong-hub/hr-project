@@ -9,6 +9,25 @@ namespace HR.Infrastructure.Services;
 
 public class CurrentUserService(IHttpContextAccessor httpContextAccessor) : ICurrentUserService
 {
+    // Mã quyền dùng trong [RequirePermission] (số ít, theo hành động) -> mã quyền được seed cho vai trò (số nhiều, theo module).
+    private static readonly Dictionary<string, string[]> PermissionAliases = new()
+    {
+        ["job:apply"] = ["applications:create"],
+        ["applications:view"] = ["job:apply", "job:manage"],
+        // Không alias sang applications:view / cvs:view: ứng viên cũng có các quyền đó.
+        ["job:manage"] = ["jobs:create", "jobs:update", "applications:update"],
+        ["job:post"] = ["jobs:create"],
+        ["job:save"] = ["saved-jobs:view"],
+        ["cv:manage"] = ["cvs:create", "cvs:update"], // NTD cũng có cvs:view
+        ["cv:search"] = ["job:manage"],
+        ["interview:view"] = ["interviews:view"],
+        ["interview:schedule"] = ["interviews:create", "interviews:update"],
+        ["interview:respond"] = ["interviews:view"],
+        ["notification:view"] = ["notifications:view"],
+        ["company:update"] = ["companies:update"],
+        ["report:view"] = ["reports:view"],
+    };
+
     public int UserId 
     {
         get
@@ -17,6 +36,10 @@ public class CurrentUserService(IHttpContextAccessor httpContextAccessor) : ICur
             return int.TryParse(id, out var userId) ? userId : 0;
         }
     }
+
+    public string? ClientIp => httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+
+    public string? UserAgent => httpContextAccessor.HttpContext?.Request.Headers.UserAgent.ToString();
 
     public string? Username => httpContextAccessor.HttpContext?.User?.FindFirstValue(ClaimTypes.Name);
 
@@ -27,17 +50,20 @@ public class CurrentUserService(IHttpContextAccessor httpContextAccessor) : ICur
     {
         get
         {
-            // 1. Ưu tiên lấy từ Header "X-Site-Id"
+            var siteIdClaim = httpContextAccessor.HttpContext?.User?.FindFirst("siteId")?.Value;
+            var claimSiteId = int.TryParse(siteIdClaim, out var siteId) ? siteId : 0;
+
+            // 1. Header "X-Site-Id" (chọn chi nhánh làm việc) — chỉ chấp nhận site user thực sự được phép,
+            //    nếu không thì header bị bỏ qua (tránh giả mạo để vượt kiểm tra phạm vi SITE)
             var headerValue = httpContextAccessor.HttpContext?.Request.Headers["X-Site-Id"].ToString();
-            if (int.TryParse(headerValue, out var siteIdFromHeader))
+            if (int.TryParse(headerValue, out var siteIdFromHeader)
+                && (IsSuperAdmin || siteIdFromHeader == claimSiteId || AllowedSites.Contains(siteIdFromHeader)))
             {
-                // Nếu header có giá trị (kể cả 0), trả về giá trị đó
                 return siteIdFromHeader;
             }
 
             // 2. Fallback về SiteId chính trong JWT Claim
-            var siteIdClaim = httpContextAccessor.HttpContext?.User?.FindFirst("siteId")?.Value;
-            return int.TryParse(siteIdClaim, out var siteId) ? siteId : 0;
+            return claimSiteId;
         }
     }
 
@@ -127,25 +153,9 @@ public class CurrentUserService(IHttpContextAccessor httpContextAccessor) : ICur
         if (IsAdmin) return true;
 
         var codesToCheck = new List<string> { code };
-        if (code == "job:apply")
+        if (PermissionAliases.TryGetValue(code, out var aliases))
         {
-            codesToCheck.AddRange(new[] { "applications:view", "applications:create" });
-        }
-        else if (code == "applications:view")
-        {
-            codesToCheck.AddRange(new[] { "job:apply", "job:manage" });
-        }
-        else if (code == "job:manage")
-        {
-            codesToCheck.AddRange(new[] { "jobs:create", "jobs:update", "applications:update", "applications:view" });
-        }
-        else if (code == "cv:manage")
-        {
-            codesToCheck.AddRange(new[] { "cvs:view", "cvs:create", "cvs:update" });
-        }
-        else if (code == "cv:search")
-        {
-            codesToCheck.AddRange(new[] { "cvs:view", "job:manage" });
+            codesToCheck.AddRange(aliases);
         }
 
         // 1. Check JWT claims first (Instant in-memory check, 0ms)

@@ -30,7 +30,7 @@ public class InterviewReminderService(
                         .ThenInclude(j => j.Company)
                 .Include(i => i.Interviewer)
                     .ThenInclude(e => e.User)
-                .Where(i => i.DeletedAt == null &&
+                .Where(i => i.DeletedAt == null && i.ReminderSentAt == null &&
                             (i.Status == InterviewStatus.INTERVIEW_SCHEDULED || i.Status == InterviewStatus.INTERVIEW_INVITATION) &&
                             i.StartTime >= now &&
                             i.StartTime <= upcomingThreshold)
@@ -38,7 +38,7 @@ public class InterviewReminderService(
 
             if (!upcomingInterviews.Any())
             {
-                logger.LogInformation("[HANGFIRE] Quét nhắc lịch phỏng vấn: Không có lịch nào trong 2 giờ tới tại {Time}", now);
+                logger.LogInformation("[REMINDER] Quét nhắc lịch phỏng vấn: Không có lịch nào trong 2 giờ tới tại {Time}", now);
                 return 0;
             }
 
@@ -95,14 +95,17 @@ public class InterviewReminderService(
                         </div>";
                     await emailService.SendEmailAsync(interviewerUser.Email, subject, body, cancellationToken);
                 }
+
+                interview.ReminderSentAt = DateTime.Now;
             }
 
-            logger.LogInformation("[HANGFIRE] Đã gửi {Count} email nhắc lịch hẹn phỏng vấn thành công.", sentCount);
+            await context.SaveChangesAsync(cancellationToken);
+            logger.LogInformation("[REMINDER] Đã gửi {Count} email nhắc lịch hẹn phỏng vấn thành công.", sentCount);
             return sentCount;
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "[HANGFIRE] Lỗi khi thực hiện quét gửi nhắc lịch hẹn phỏng vấn.");
+            logger.LogError(ex, "[REMINDER] Lỗi khi thực hiện quét gửi nhắc lịch hẹn phỏng vấn.");
             throw;
         }
     }

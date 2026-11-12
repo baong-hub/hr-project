@@ -18,5 +18,7 @@ public class UserInfoDto
     public string? AvatarUrl { get; set; }
     public string? CompanyName { get; set; }
     public string? CompanyLogoUrl { get; set; }
+    /// <summary>Doanh nghiệp của NTD (trang Cập nhật doanh nghiệp, cổng Careers dựa vào đây)</summary>
+    public int? CompanyId { get; set; }
     public List<string> Permissions { get; set; } = [];
 }

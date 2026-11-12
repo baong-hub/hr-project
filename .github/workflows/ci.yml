@@ -28,6 +28,9 @@ jobs:
       - name: Run Backend Unit Tests
         run: dotnet test backend/tests/HR.UnitTests/HR.UnitTests.csproj --configuration Release --no-build --verbosity normal
 
+      - name: Run Backend Integration Tests (Testcontainers MySQL)
+        run: dotnet test backend/tests/HR.IntegrationTests/HR.IntegrationTests.csproj --configuration Release --no-build --verbosity normal
+
   frontend-ci:
     name: Frontend Lint & Build (React 19 + Vite)
     runs-on: ubuntu-latest
@@ -45,6 +48,10 @@ jobs:
       - name: Install Frontend Dependencies
         working-directory: ./frontend
         run: npm ci --legacy-peer-deps
+
+      - name: Lint Frontend
+        working-directory: ./frontend
+        run: npm run lint
 
       - name: Build Frontend Application
         working-directory: ./frontend

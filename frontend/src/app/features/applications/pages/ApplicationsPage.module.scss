@@ -127,6 +127,7 @@
 .columnOffer { border-top: 4px solid var(--color-warning); }
 .columnHired { border-top: 4px solid var(--color-success); }
 .columnRejected { border-top: 4px solid var(--color-danger); }
+.columnWithdrawn { border-top: 4px solid var(--color-text-muted); opacity: 0.85; }
 
 .cardsContainer {
   padding: var(--space-3);
@@ -476,6 +477,11 @@
   &.offerBannerNegotiating {
     background: var(--color-warning-bg);
     border-color: var(--color-warning);
+  }
+
+  &.offerBannerClosed {
+    background: var(--color-bg-subtle, #f1f5f9);
+    border-color: var(--color-border-default);
   }
 
   &.offerBannerPending {

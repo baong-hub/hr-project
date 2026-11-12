@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Edit2, Calendar, Download, X, RefreshCw, Sparkles, Brain, Award, Trophy, TrendingUp } from 'lucide-react';
 import { applicationsService } from '../../../core/services/applications.service';
@@ -88,8 +88,14 @@ export const EmployerAppManagePage: React.FC = () => {
     }
   };
 
+  // Đánh số mỗi lần tải để bỏ qua response cũ về sau (đổi bộ lọc liên tục)
+  const fetchSeqRef = useRef(0);
+  // Bộ lọc đã thực sự gửi lên server (từ khóa chỉ áp dụng khi bấm Tìm kiếm)
+  const [appliedFilter, setAppliedFilter] = useState(false);
+
   // Fetch Applications with filters
   const fetchApplications = async (overrideParams?: { jobId?: number | ''; status?: string; keyword?: string }) => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -102,11 +108,15 @@ export const EmployerAppManagePage: React.FC = () => {
       };
       if (jId) params.jobId = Number(jId);
       if (st) params.status = st;
-      if (kw) params.keyword = kw.trim();
+      if (kw.trim()) params.keyword = kw.trim();
+      setAppliedFilter(!!(jId || st || kw.trim()));
 
       const res = await applicationsService.getApplications(params);
+      if (seq !== fetchSeqRef.current) return;
       if (res.data?.success && res.data.data) {
-        const appList = res.data.data.items || [];
+        // API trả về mảng (không phân trang); vẫn đỡ dạng { items } nếu sau này đổi
+        const raw: any = res.data.data;
+        const appList: ApplicationDto[] = Array.isArray(raw) ? raw : raw.items || [];
         setApplications(appList);
 
         // Fetch technical tests for these applications
@@ -117,32 +127,39 @@ export const EmployerAppManagePage: React.FC = () => {
         setApplications([]);
       }
     } catch (err: any) {
+      if (seq !== fetchSeqRef.current) return;
       console.error(err);
       setError(err?.response?.data?.message || 'Không thể tải danh sách ứng viên.');
       toast.error('Lỗi khi tải dữ liệu hồ sơ.');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   };
 
   // Fetch Online Tests info for applications
   const fetchTechnicalTests = async (apps: ApplicationDto[]) => {
     if (!apps || apps.length === 0) return;
+    const seq = fetchSeqRef.current;
     try {
       const testsMap: Record<number, TechnicalTestSummary> = {};
+      // Mỗi tin gọi 1 lần /technical-tests/by-job rồi ghép theo hồ sơ (API theo từng hồ sơ không tồn tại)
+      const appIds = new Set(apps.map((a) => a.id));
+      const jobIds = [...new Set(apps.map((a) => a.jobId).filter(Boolean))];
       await Promise.all(
-        apps.map(async (app) => {
+        jobIds.map(async (jobId) => {
           try {
-            const res = await technicalTestService.getTestSummary(app.id);
-            if (res.data?.success && res.data.data) {
-              testsMap[app.id] = res.data.data;
+            const { data: tests } = await technicalTestService.getTestsByJob(jobId);
+            for (const test of tests ?? []) {
+              if (!appIds.has(test.applicationId)) continue;
+              const prev = testsMap[test.applicationId];
+              if (!prev || test.id > prev.id) testsMap[test.applicationId] = test; // giữ bài test mới nhất
             }
           } catch {
-            // Ignore 404 or missing tests for an application
+            // Tin chưa có bài test
           }
         })
       );
-      setAppTests(testsMap);
+      if (seq === fetchSeqRef.current) setAppTests(testsMap);
     } catch (err) {
       console.error('Error fetching technical tests summary:', err);
     }
@@ -151,6 +168,7 @@ export const EmployerAppManagePage: React.FC = () => {
   // Fetch Job Offers for applications
   const fetchJobOffers = async (apps: ApplicationDto[]) => {
     if (!apps || apps.length === 0) return;
+    const seq = fetchSeqRef.current;
     try {
       const offersMap: Record<number, JobOffer> = {};
       await Promise.all(
@@ -165,7 +183,7 @@ export const EmployerAppManagePage: React.FC = () => {
           }
         })
       );
-      setAppOffers(offersMap);
+      if (seq === fetchSeqRef.current) setAppOffers(offersMap);
     } catch (err) {
       console.error('Error fetching job offers:', err);
     }
@@ -197,6 +215,8 @@ export const EmployerAppManagePage: React.FC = () => {
     setKeyword('');
     fetchApplications({ jobId: '', status: '', keyword: '' });
   };
+
+  const hasActiveFilter = selectedJobId !== '' || selectedStatus !== '' || keyword.trim() !== '';
 
   // Sắp xếp danh sách ứng viên theo thứ hạng AI nếu kích hoạt sortByAiRank
   const filteredApplications = React.useMemo(() => {
@@ -930,16 +950,18 @@ export const EmployerAppManagePage: React.FC = () => {
               <TrendingUp size={14} />
               {sortByAiRank ? '⭐ Điểm AI cao nhất' : 'Xếp theo AI'}
             </button>
-            {(selectedJobId !== '' || selectedStatus !== '' || keyword.trim() !== '') && (
-              <button 
-                type="button"
-                className={styles.btnSecondary} 
-                onClick={handleResetFilters}
-                title="Xóa bộ lọc"
-              >
-                Xóa lọc
-              </button>
-            )}
+            {/* Luôn giữ chỗ cho nút để thanh lọc không nhảy bố cục */}
+            <button
+              type="button"
+              className={styles.btnSecondary}
+              onClick={handleResetFilters}
+              title="Xóa bộ lọc"
+              disabled={!hasActiveFilter}
+              tabIndex={hasActiveFilter ? 0 : -1}
+              style={{ visibility: hasActiveFilter ? 'visible' : 'hidden' }}
+            >
+              Xóa lọc
+            </button>
           </form>
         </div>
       </div>
@@ -948,9 +970,9 @@ export const EmployerAppManagePage: React.FC = () => {
       {/* Filter summary status strip */}
       <div className={styles.actionGroup}>
         <div>
-          {selectedJobId !== '' || selectedStatus !== '' || keyword.trim() !== '' ? (
+          {appliedFilter ? (
             <span>
-              Đang lọc hồ sơ: hiển thị <strong>{filteredApplications.length}</strong> / {applications.length} kết quả
+              Đang lọc hồ sơ: tìm thấy <strong>{filteredApplications.length}</strong> kết quả
             </span>
           ) : (
             <span>
@@ -975,7 +997,9 @@ export const EmployerAppManagePage: React.FC = () => {
             { key: 'INTERVIEW', label: 'Phỏng vấn', next: 'OFFER' },
             { key: 'OFFER', label: 'Đề nghị (Offer)', next: 'HIRED' },
             { key: 'HIRED', label: 'Nhận việc (Hired)', next: null },
-            { key: 'REJECTED', label: 'Từ chối', next: null }
+            { key: 'REJECTED', label: 'Từ chối', next: null },
+            // Ứng viên tự rút đơn: chỉ để xem, NTD không kéo thả vào/ra cột này
+            { key: 'WITHDRAWN', label: 'Đã rút đơn', next: null }
           ].map(col => {
             const colApps = filteredApplications.filter(a => (a.status || 'APPLIED').toUpperCase() === col.key);
 
@@ -987,6 +1011,10 @@ export const EmployerAppManagePage: React.FC = () => {
                 onDrop={(e) => {
                   e.preventDefault();
                   const appIdStr = e.dataTransfer.getData('text/plain');
+                  if (col.key === 'WITHDRAWN') {
+                    toast.info('Chỉ ứng viên mới có thể rút hồ sơ.');
+                    return;
+                  }
                   if (appIdStr) {
                     const appId = Number(appIdStr);
                     handleUpdateStatus(appId, col.key);
@@ -1017,7 +1045,7 @@ export const EmployerAppManagePage: React.FC = () => {
                       return (
                         <div
                           key={app.id}
-                          draggable
+                          draggable={app.status !== 'WITHDRAWN'}
                           onDragStart={(e) => {
                             e.dataTransfer.setData('text/plain', String(app.id));
                           }}

@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+.vs/
+.idea/
+.vscode/
+.git/
+**/TestResults/
+*.sublime-project
+*.sublime-workspace
+*.suo
+*.user
+**/wwwroot/uploads/
+**/wwwroot/recordings/

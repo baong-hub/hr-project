@@ -7,6 +7,7 @@ using HR.Application.UserSettings.Queries.GetUserColumnSetting;
 using HR.Application.UserSettings.Commands.UpdateUserColumnSetting;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
+using HR.Infrastructure.Security;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HR.API.Controllers;
@@ -58,7 +59,9 @@ public class UserSettingsController : ControllerBase
         return Ok(result);
     }
 
+    // Chỉ Admin: chứa cấu hình SMTP (đổi host SMTP = chiếm quyền qua email reset mật khẩu)
     [HttpGet("system-configs")]
+    [RequirePermission("system:config")]
     public async Task<IActionResult> GetSystemConfigsGrouped(CancellationToken ct)
     {
         var result = await _mediator.Send(new HR.Application.UserSettings.Queries.GetSystemConfigsGrouped.GetSystemConfigsGroupedQuery(), ct);
@@ -66,6 +69,7 @@ public class UserSettingsController : ControllerBase
     }
 
     [HttpPut("system-configs")]
+    [RequirePermission("system:config")]
     public async Task<IActionResult> UpdateSystemConfigs([FromBody] HR.Application.UserSettings.Commands.UpdateSystemConfigs.UpdateSystemConfigsCommand command, CancellationToken ct)
     {
         var result = await _mediator.Send(command, ct);

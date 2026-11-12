@@ -32,7 +32,7 @@
   transition: border-color var(--transition-fast, 0.15s ease);
 
   &:focus-within {
-    border-color: var(--color-primary, #2563EB);
+    border-color: var(--color-primary);
   }
 }
 
@@ -84,7 +84,7 @@
 .submitBtn {
   height: 48px;
   padding: 0 24px;
-  background-color: var(--color-primary, #2563EB);
+  background-color: var(--color-primary);
   color: #FFFFFF;
   border: none;
   border-radius: var(--radius-md, 6px);
@@ -100,7 +100,7 @@
 
   &:hover,
   &:focus-visible {
-    background-color: var(--color-primary-hover, #1D4ED8);
+    background-color: var(--color-primary-hover);
   }
 
   @media (max-width: 860px) {
@@ -160,7 +160,7 @@
   color: var(--color-text-primary, #111827);
 
   &:focus {
-    border-color: var(--color-primary, #2563EB);
+    border-color: var(--color-primary);
     background-color: #FFFFFF;
   }
 }
@@ -209,7 +209,7 @@
   }
 
   input[type="checkbox"] {
-    accent-color: var(--color-primary, #2563EB);
+    accent-color: var(--color-primary);
     cursor: pointer;
   }
 }
@@ -241,7 +241,7 @@
 }
 
 .doneBtn {
-  background-color: var(--color-primary, #2563EB);
+  background-color: var(--color-primary);
   color: #FFFFFF;
   border: none;
   padding: 6px 14px;
@@ -251,7 +251,7 @@
   cursor: pointer;
 
   &:hover {
-    background-color: var(--color-primary-hover, #1D4ED8);
+    background-color: var(--color-primary-hover);
   }
 }
 
@@ -294,7 +294,7 @@
   background: none;
   border: none;
   font-size: 0.75rem;
-  color: var(--color-primary, #2563EB);
+  color: var(--color-primary);
   cursor: pointer;
   font-weight: 500;
   margin-left: 4px;
@@ -312,14 +312,14 @@
   width: 100%;
 
   &:focus-within {
-    border-color: var(--color-primary, #2563EB);
-    box-shadow: 0 0 0 1px var(--color-primary, #2563EB);
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 1px var(--color-primary);
   }
 }
 
 .optionActive {
-  background-color: var(--color-primary-bg, rgba(37, 99, 235, 0.08)) !important;
-  color: var(--color-primary, #2563EB) !important;
+  background-color: var(--color-primary-bg, rgba(140, 107, 40, 0.08)) !important;
+  color: var(--color-primary) !important;
   font-weight: 600;
 }
 

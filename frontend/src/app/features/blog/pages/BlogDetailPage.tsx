@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import DOMPurify from 'dompurify';
 import {
   Clock,
   User,
@@ -158,7 +159,8 @@ export const BlogDetailPage: React.FC = () => {
           {/* Prose Content */}
           <div
             className={styles.articleProse}
-            dangerouslySetInnerHTML={{ __html: article.contentHtml }}
+            // Nội dung bài viết là HTML lưu trong DB: lọc script/onerror... trước khi render (chống stored XSS lấy token)
+            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(article.contentHtml) }}
           />
 
           {/* Tags */}

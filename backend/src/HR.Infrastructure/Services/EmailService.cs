@@ -5,6 +5,7 @@ using System.Net.Mail;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Interfaces;
+using HR.Application.Common.Settings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,52 +34,42 @@ public class EmailService : IEmailService
             return false;
         }
 
-        string? smtpHost = null;
-        string? smtpPortStr = null;
-        string? smtpUser = null;
-        string? smtpPass = null;
-        string? fromEmail = null;
-        string? fromName = null;
+        string? smtpHost = null, smtpPortStr = null, smtpUser = null, smtpPass = null, fromEmail = null, fromName = null;
         bool enableSsl = true;
 
         try
         {
+            // Ưu tiên cấu hình nhập trên trang Cấu hình hệ thống (nhóm SMTP), trống thì lấy .env/appsettings.
+            // IntegrationSettings giải mã mật khẩu: trước đây đọc thẳng DB nên mật khẩu admin lưu (đã mã hoá) không dùng được
             using var scope = _serviceScopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetService<IApplicationDbContext>();
-            if (db != null)
+            var settings = scope.ServiceProvider.GetRequiredService<IIntegrationSettings>();
+            smtpHost = await settings.GetAsync(SystemConfigKeys.SmtpHost, cancellationToken: cancellationToken);
+            smtpPortStr = await settings.GetAsync(SystemConfigKeys.SmtpPort, cancellationToken: cancellationToken);
+            smtpUser = await settings.GetAsync(SystemConfigKeys.SmtpUsername, cancellationToken: cancellationToken);
+            smtpPass = await settings.GetAsync(SystemConfigKeys.SmtpPassword, cancellationToken: cancellationToken);
+            fromEmail = await settings.GetAsync(SystemConfigKeys.SmtpFromEmail, cancellationToken: cancellationToken);
+            fromName = await settings.GetAsync(SystemConfigKeys.SmtpFromName, cancellationToken: cancellationToken);
+            if (bool.TryParse(await settings.GetAsync(SystemConfigKeys.SmtpEnableSsl, cancellationToken: cancellationToken), out var ssl))
             {
-                var configs = await db.SettingConfigs
-                    .Where(s => s.ConfigKey.StartsWith("smtp."))
-                    .ToDictionaryAsync(s => s.ConfigKey, s => s.ConfigValue, cancellationToken);
-
-                configs.TryGetValue("smtp.host", out smtpHost);
-                configs.TryGetValue("smtp.port", out smtpPortStr);
-                configs.TryGetValue("smtp.username", out smtpUser);
-                configs.TryGetValue("smtp.password", out smtpPass);
-                configs.TryGetValue("smtp.from_email", out fromEmail);
-                configs.TryGetValue("smtp.from_name", out fromName);
-                if (configs.TryGetValue("smtp.enable_ssl", out var sslStr))
-                {
-                    bool.TryParse(sslStr, out enableSsl);
-                }
+                enableSsl = ssl;
             }
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "[EMAIL] Could not read SMTP settings from DB, falling back to configuration.");
-        }
-
-        // Fallback to IConfiguration if not set in DB
-        smtpHost = !string.IsNullOrWhiteSpace(smtpHost) ? smtpHost : _configuration["Smtp:Host"];
-        smtpPortStr = !string.IsNullOrWhiteSpace(smtpPortStr) ? smtpPortStr : _configuration["Smtp:Port"];
-        smtpUser = !string.IsNullOrWhiteSpace(smtpUser) ? smtpUser : _configuration["Smtp:Username"];
-        smtpPass = !string.IsNullOrWhiteSpace(smtpPass) ? smtpPass : _configuration["Smtp:Password"];
-        fromEmail = !string.IsNullOrWhiteSpace(fromEmail) ? fromEmail : (_configuration["Smtp:FromEmail"] ?? (!string.IsNullOrWhiteSpace(smtpUser) ? smtpUser : "no-reply@hrportal.com"));
-        fromName = !string.IsNullOrWhiteSpace(fromName) ? fromName : (_configuration["Smtp:FromName"] ?? "Hệ thống Tuyển dụng HR Portal");
-        if (_configuration["Smtp:EnableSsl"] != null)
-        {
+            _logger.LogWarning(ex, "[EMAIL] Could not read SMTP settings, falling back to configuration.");
+            smtpHost = _configuration["Smtp:Host"];
+            smtpPortStr = _configuration["Smtp:Port"];
+            smtpUser = _configuration["Smtp:Username"];
+            smtpPass = _configuration["Smtp:Password"];
+            fromEmail = _configuration["Smtp:FromEmail"];
+            fromName = _configuration["Smtp:FromName"];
             enableSsl = _configuration.GetValue<bool>("Smtp:EnableSsl", true);
         }
+
+        // Gmail App Password hay được dán kèm dấu cách ("abcd efgh ..."): bỏ để đăng nhập SMTP không lỗi
+        smtpPass = smtpPass?.Replace(" ", string.Empty);
+        fromEmail = !string.IsNullOrWhiteSpace(fromEmail) ? fromEmail : (!string.IsNullOrWhiteSpace(smtpUser) ? smtpUser : "no-reply@hrportal.com");
+        fromName = !string.IsNullOrWhiteSpace(fromName) ? fromName : "Hệ thống Tuyển dụng HR Portal";
 
         // If SMTP credentials configured, attempt real send with automatic retry policy (5 attempts)
         if (!string.IsNullOrWhiteSpace(smtpHost) && int.TryParse(smtpPortStr, out var smtpPort) && !string.IsNullOrWhiteSpace(smtpUser) && !string.IsNullOrWhiteSpace(smtpPass))

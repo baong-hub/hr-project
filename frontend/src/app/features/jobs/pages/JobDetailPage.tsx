@@ -7,6 +7,7 @@ import {
   Briefcase,
   CheckCircle,
   Share2,
+  Flag,
   Bookmark,
   Sparkles,
   ExternalLink,
@@ -16,6 +17,7 @@ import { jobsService } from '../../../core/services/jobs.service';
 import { cvsService } from '../../../core/services/cvs.service';
 import { applicationsService } from '../../../core/services/applications.service';
 import { savedJobService } from '../../../core/services/saved-job.service';
+import api from '../../../core/services/api.service';
 import { authService } from '../../../core/services/auth.service';
 import { aiService, type JobFitAnalysisResult } from '../../../core/services/ai.service';
 import { toast } from '../../../core/services/toast.service';
@@ -181,6 +183,28 @@ export const JobDetailPage: React.FC = () => {
     }
   };
 
+  // Báo cáo tin vi phạm / lừa đảo (cần đăng nhập để chống spam; quay lại đúng tin sau khi đăng nhập)
+  const handleReportJob = async () => {
+    if (!isAuthenticated) {
+      toast.info('Vui lòng đăng nhập để gửi báo cáo vi phạm.');
+      navigate(`/auth/login?redirect=${encodeURIComponent(location.pathname)}`);
+      return;
+    }
+    if (!job) return;
+    const reason = window.prompt('Lý do báo cáo (vd. yêu cầu nộp phí, thông tin sai sự thật, đa cấp...):');
+    if (!reason?.trim()) return;
+    try {
+      const res = await api.post(
+        '/violation-reports',
+        { targetType: 'JOB', targetId: job.id, reason: reason.trim() },
+        { headers: { 'X-Skip-Success-Toast': 'true' } }
+      );
+      if (res.data?.success) toast.success('Đã gửi báo cáo. Bộ phận kiểm duyệt sẽ xem xét trong thời gian sớm nhất.');
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   // Share Job Link
   const handleShareJob = () => {
     if (navigator.clipboard) {
@@ -299,6 +323,11 @@ export const JobDetailPage: React.FC = () => {
     );
   }
 
+  // Hết hạn nộp hồ sơ (sau ngày ExpiredAt) hoặc tin không còn đăng: không cho ứng tuyển / phân tích
+  const isClosed =
+    job.status !== 'PUBLISHED' ||
+    (!!job.expiredAt && new Date(job.expiredAt).setHours(23, 59, 59, 999) < Date.now());
+
   const initial = job.companyName ? job.companyName.trim().charAt(0).toUpperCase() : 'C';
 
   // Schema.org JobPosting JSON-LD
@@ -348,6 +377,30 @@ export const JobDetailPage: React.FC = () => {
         }
       : {}),
   };
+
+  const applyAction = isEmployer ? (
+      // NTD / Admin không ứng tuyển: thay bằng lối vào trang quản lý tin
+      <button type="button" className={styles.mainApplyBtn} onClick={() => navigate('/jobs')}>
+        Quản lý tin tuyển dụng
+      </button>
+    ) : hasApplied ? (
+      <button type="button" disabled className={styles.appliedStateBtn}>
+        <CheckCircle size={16} /> Đã nộp hồ sơ ứng tuyển
+      </button>
+    ) : isClosed ? (
+      <button type="button" disabled className={styles.appliedStateBtn}>
+        {job.status === 'PUBLISHED' ? 'Đã hết hạn nộp hồ sơ' : 'Tin tuyển dụng đã đóng'}
+      </button>
+    ) : (
+      <button
+        type="button"
+        className={styles.mainApplyBtn}
+        onClick={handleOpenApplyModal}
+      >
+        {isAuthenticated ? 'Ứng tuyển ngay' : 'Đăng nhập để ứng tuyển'}
+      </button>
+    )
+  ;
 
   return (
     <div className={styles.jobDetailPage}>
@@ -455,21 +508,24 @@ export const JobDetailPage: React.FC = () => {
             </div>
 
             {/* AI Fit Banner */}
-            <div className={styles.aiFitBanner}>
-              <div className={styles.aiFitText}>
-                <Sparkles size={16} className={styles.aiFitIcon} />
-                <span>
-                  Đánh giá mức độ phù hợp giữa CV của bạn và công việc này bằng Trợ lý AI
-                </span>
+            {/* Phân tích độ phù hợp CV: chỉ có ý nghĩa với ứng viên và tin còn nhận hồ sơ */}
+            {!isEmployer && !isClosed && (
+              <div className={styles.aiFitBanner}>
+                <div className={styles.aiFitText}>
+                  <Sparkles size={16} className={styles.aiFitIcon} />
+                  <span>
+                    Đánh giá mức độ phù hợp giữa CV của bạn và công việc này bằng Trợ lý AI
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={styles.aiFitBtn}
+                  onClick={handleAnalyzeJobFit}
+                >
+                  {isAuthenticated ? 'Phân tích CV ngay' : 'Đăng nhập để phân tích'}
+                </button>
               </div>
-              <button
-                type="button"
-                className={styles.aiFitBtn}
-                onClick={handleAnalyzeJobFit}
-              >
-                Phân tích CV ngay
-              </button>
-            </div>
+            )}
           </div>
 
           {/* Prose Content Card */}
@@ -522,19 +578,7 @@ export const JobDetailPage: React.FC = () => {
         <aside className={styles.sidebarColumn} aria-label="Thao tác ứng tuyển">
           {/* Action Card */}
           <div className={styles.actionCard}>
-            {hasApplied ? (
-              <button type="button" disabled className={styles.appliedStateBtn}>
-                <CheckCircle size={16} /> Đã nộp hồ sơ ứng tuyển
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={styles.mainApplyBtn}
-                onClick={handleOpenApplyModal}
-              >
-                Ứng tuyển ngay
-              </button>
-            )}
+            {applyAction}
 
             <div className={styles.secondaryActionRow}>
               {!isEmployer && (
@@ -558,6 +602,12 @@ export const JobDetailPage: React.FC = () => {
                 <span>Chia sẻ tin</span>
               </button>
             </div>
+
+            {!isEmployer && (
+              <button type="button" className={styles.reportLink} onClick={handleReportJob}>
+                <Flag size={13} /> Báo cáo tin tuyển dụng có dấu hiệu lừa đảo
+              </button>
+            )}
           </div>
 
           {/* Mini Company Card */}
@@ -626,6 +676,9 @@ export const JobDetailPage: React.FC = () => {
           )}
         </aside>
       </div>
+
+      {/* Mobile/tablet: nút ứng tuyển luôn trong tầm tay (thẻ bên phải bị đẩy xuống cuối trang khi 1 cột) */}
+      <div className={styles.mobileApplyBar}>{applyAction}</div>
 
       {/* Modals */}
       <ApplyJobModal

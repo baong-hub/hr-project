@@ -2,10 +2,12 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Exceptions;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Application.Subscriptions.Dtos;
 using HR.Domain.Entities;
 using HR.Domain.Enums;
+using HR.Domain.Rules;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -46,22 +48,25 @@ public class GetCurrentSubscriptionQueryHandler(
             {
                 CompanyId = companyId,
                 PlanName = SubscriptionPlan.FREE,
-                MaxJobs = 3,
-                MaxCvViews = 10,
-                MaxRecruiters = 1,
-                AiScreening = false,
-                StartDate = DateTime.UtcNow,
-                EndDate = DateTime.UtcNow.AddYears(1)
+                MaxJobs = SubscriptionPlanCatalog.Free.MaxJobs,
+                MaxCvViews = SubscriptionPlanCatalog.Free.MaxCvViews,
+                MaxRecruiters = SubscriptionPlanCatalog.Free.MaxRecruiters,
+                AiScreening = SubscriptionPlanCatalog.Free.AiScreening,
+                StartDate = DateTime.Now,
+                EndDate = DateTime.Now.AddYears(1)
             };
             context.CompanySubscriptions.Add(sub);
             await context.SaveChangesAsync(cancellationToken);
         }
 
-        var activeJobCount = await context.Jobs
-            .CountAsync(j => j.CompanyId == companyId && j.Status == JobStatus.PUBLISHED && j.DeletedAt == null, cancellationToken);
+        // Cùng định nghĩa với kiểm tra hạn mức khi đăng tin (đã đăng + chờ duyệt + tạm dừng)
+        var activeJobCount = await context.CountOpenJobsAsync(companyId, cancellationToken);
+        var cvViewsThisMonth = await context.CountCvUnlocksThisMonthAsync(companyId, cancellationToken);
+        // Hạn mức thực tế đang áp dụng: gói hết hạn thì về hạn mức FREE
+        var effective = await context.GetEffectivePlanAsync(companyId, cancellationToken);
 
-        var isExpired = sub.EndDate < DateTime.UtcNow;
-        var daysRemaining = isExpired ? 0 : (int)(sub.EndDate - DateTime.UtcNow).TotalDays;
+        var isExpired = sub.EndDate < DateTime.Today; // EndDate là cột date: còn hiệu lực hết ngày EndDate
+        var daysRemaining = isExpired ? 0 : (int)(sub.EndDate - DateTime.Now).TotalDays;
 
         return new CompanySubscriptionStatusDto
         {
@@ -69,11 +74,12 @@ public class GetCurrentSubscriptionQueryHandler(
             CompanyId = sub.CompanyId,
             CompanyName = employer.Company?.Name ?? "Doanh nghiệp",
             PlanName = sub.PlanName,
-            MaxJobs = sub.MaxJobs,
+            MaxJobs = effective.MaxJobs,
             CurrentJobCount = activeJobCount,
-            MaxCvViews = sub.MaxCvViews,
-            MaxRecruiters = sub.MaxRecruiters,
-            AiScreening = sub.AiScreening,
+            MaxCvViews = effective.MaxCvViews,
+            CurrentCvViews = cvViewsThisMonth,
+            MaxRecruiters = effective.MaxRecruiters,
+            AiScreening = effective.AiScreening,
             StartDate = sub.StartDate,
             EndDate = sub.EndDate,
             IsActive = !isExpired,

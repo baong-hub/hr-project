@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { Building2, Search, MapPin, Users, CheckCircle2, ChevronRight } from 'lucide-react';
 import { companiesService } from '../../../core/services/companies.service';
@@ -6,6 +6,7 @@ import { metaService, type ProvinceItem, type IndustryItem } from '../../../core
 import type { CompanyDto } from '../../../core/models/company.model';
 import { SeoHead } from '../../../shared/components/SeoHead';
 import styles from './CompanyListPage.module.scss';
+import { LogoImage } from '../../../shared/ui/LogoImage/LogoImage';
 
 export const CompanyListPage: React.FC = () => {
   const navigate = useNavigate();
@@ -43,8 +44,24 @@ export const CompanyListPage: React.FC = () => {
       .catch((err) => console.error(err));
   }, []);
 
+  // Link cũ lưu tên (industry=Công nghệ..., province=Hà Nội): đổi sang mã để ô chọn hiển thị đúng
+  useEffect(() => {
+    if (industries.length === 0 && provinces.length === 0) return;
+    const indByName = industries.find((i) => i.name === selectedIndustry);
+    const provByName = provinces.find((p) => p.name === selectedProvince);
+    if (!indByName && !provByName) return;
+    const next = new URLSearchParams(searchParams);
+    if (indByName) next.set('industry', indByName.code);
+    if (provByName) next.set('province', provByName.code);
+    setSearchParams(next, { replace: true });
+  }, [industries, provinces, selectedIndustry, selectedProvince]);
+
+  // Bỏ qua phản hồi cũ khi đổi bộ lọc / trang liên tục
+  const requestIdRef = useRef(0);
+
   // Fetch Companies
   const fetchCompanies = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -53,7 +70,9 @@ export const CompanyListPage: React.FC = () => {
         pageSize,
         search: search || undefined,
         industry: selectedIndustry || undefined,
+        province: selectedProvince || undefined,
       });
+      if (requestId !== requestIdRef.current) return;
 
       if (res.data?.success && res.data.data) {
         const raw = res.data.data;
@@ -68,11 +87,12 @@ export const CompanyListPage: React.FC = () => {
         setError(res.data?.error?.message || 'Có lỗi xảy ra khi tải danh sách doanh nghiệp.');
       }
     } catch (err: any) {
+      if (requestId !== requestIdRef.current) return;
       setError(err?.response?.data?.error?.message || 'Không thể kết nối đến máy chủ.');
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [page, pageSize, search, selectedIndustry]);
+  }, [page, pageSize, search, selectedIndustry, selectedProvince]);
 
   useEffect(() => {
     setKeywordInput(search);
@@ -154,7 +174,7 @@ export const CompanyListPage: React.FC = () => {
           >
             <option value="">Tất cả ngành nghề</option>
             {industries.map((ind) => (
-              <option key={ind.code} value={ind.name}>
+              <option key={ind.code} value={ind.code}>
                 {ind.name}
               </option>
             ))}
@@ -169,7 +189,7 @@ export const CompanyListPage: React.FC = () => {
           >
             <option value="">Toàn quốc</option>
             {provinces.map((prov) => (
-              <option key={prov.code} value={prov.name}>
+              <option key={prov.code} value={prov.code}>
                 {prov.name}
               </option>
             ))}
@@ -217,11 +237,8 @@ export const CompanyListPage: React.FC = () => {
                 >
                   <div className={styles.cardTop}>
                     <div className={styles.logoBox}>
-                      {company.logoUrl ? (
-                        <img src={company.logoUrl} alt={company.name} loading="lazy" />
-                      ) : (
-                        <span className={styles.logoInitial}>{initial}</span>
-                      )}
+                      <LogoImage src={company.logoUrl} alt={company.name} loading="lazy"
+                        fallback={<span className={styles.logoInitial}>{initial}</span>} />
                     </div>
                     <div className={styles.titleSection}>
                       <div className={styles.nameRow}>

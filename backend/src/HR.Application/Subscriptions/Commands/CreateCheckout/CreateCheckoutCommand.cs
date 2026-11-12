@@ -1,12 +1,11 @@
 using System;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Exceptions;
 using HR.Application.Common.Interfaces;
 using HR.Application.Subscriptions.Dtos;
 using HR.Domain.Enums;
+using HR.Domain.Rules;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -32,16 +31,14 @@ public class CreateCheckoutCommandHandler(
             throw new BadRequestException("COMPANY_REQUIRED", "Tài khoản nhà tuyển dụng chưa được liên kết với hồ sơ doanh nghiệp.");
         }
 
-        decimal monthlyPrice = request.Plan switch
+        if (request.Plan == SubscriptionPlan.FREE || !Enum.IsDefined(request.Plan))
         {
-            SubscriptionPlan.PRO => 1990000,
-            SubscriptionPlan.BUSINESS => 4990000,
-            SubscriptionPlan.ENTERPRISE => 9990000,
-            _ => throw new BadRequestException("INVALID_PLAN", "Gói miễn phí không cần thanh toán.")
-        };
+            throw new BadRequestException("INVALID_PLAN", "Gói miễn phí không cần thanh toán.");
+        }
 
-        var months = Math.Max(1, request.Months);
-        var totalAmount = monthlyPrice * months;
+
+        var months = Math.Clamp(request.Months, 1, 24); // chặn số tháng âm / quá lớn
+        var totalAmount = SubscriptionPlanCatalog.TotalPrice(request.Plan, months); // từ 12 tháng giảm 20%
         var orderId = $"HR_SUB_{employer.CompanyId}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{request.Plan}";
 
         // Tích hợp chuẩn VietQR & Cổng thanh toán trực tuyến
@@ -51,17 +48,12 @@ public class CreateCheckoutCommandHandler(
         var description = $"Thanh toan goi {request.Plan} cong ty {employer.Company.Name}";
         if (description.Length > 50) description = description.Substring(0, 50);
 
-        var secret = configuration["Payment:WebhookSecret"] 
-                     ?? configuration["PAYMENT_WEBHOOK_SECRET"] 
-                     ?? "hr_portal_payment_webhook_secret_key_secure_2026_super_safe";
-
-        var rawData = $"{orderId}|{totalAmount:0}|PAID";
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
-        var signature = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(rawData))).ToLowerInvariant();
-
+        // Không trả chữ ký webhook "PAID" về client: chữ ký đó chỉ cổng thanh toán được phép tạo,
+        // nếu lộ ra thì nhà tuyển dụng tự gọi webhook kích hoạt gói mà không cần trả tiền.
         var frontendBaseUrl = (configuration["Frontend:BaseUrl"] ?? configuration["FRONTEND_URL"] ?? "http://localhost:5173").TrimEnd('/');
         var qrCodeUrl = $"https://img.vietqr.io/image/{bankBin}-{accountNumber}-compact2.png?amount={totalAmount}&addInfo={Uri.EscapeDataString(orderId)}&accountName={Uri.EscapeDataString(accountName)}";
-        var paymentUrl = $"{frontendBaseUrl}/employer/subscription/payment-gateway?orderId={orderId}&amount={totalAmount}&plan={request.Plan}&signature={signature}&qr={Uri.EscapeDataString(qrCodeUrl)}";
+        // Trang thanh toán của hệ thống là modal VietQR trên /pricing (không có route payment-gateway riêng)
+        var paymentUrl = $"{frontendBaseUrl}/pricing?orderId={orderId}";
 
         return new CheckoutResultDto
         {
@@ -70,8 +62,8 @@ public class CreateCheckoutCommandHandler(
             PaymentUrl = paymentUrl,
             QrCodeUrl = qrCodeUrl,
             Description = description,
-            ExpireAt = DateTime.UtcNow.AddMinutes(30),
-            Signature = signature
+            ExpireAt = DateTime.Now.AddMinutes(30),
+            Months = months
         };
     }
 }

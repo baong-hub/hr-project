@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Exceptions;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Models;
 using HR.Application.TechnicalTests.Models;
@@ -29,9 +30,15 @@ public class GenerateAiQuestionsCommandHandler(
         CancellationToken cancellationToken)
     {
         var job = await context.Jobs.FirstOrDefaultAsync(j => j.Id == request.JobId, cancellationToken);
-        if (job == null)
+        if (job == null || !await context.IsCompanyRecruiterAsync(currentUserService, job.CompanyId, cancellationToken))
         {
             throw new NotFoundException("JOB_NOT_FOUND", "Tin tuyển dụng không tồn tại.");
+        }
+
+        // "AI sinh đề thi theo JD" thuộc gói PRO trở lên
+        if (!currentUserService.IsAdmin)
+        {
+            await context.EnsureAiScreeningAsync(job.CompanyId, cancellationToken);
         }
 
         var count = Math.Clamp(request.TotalQuestions > 0 ? request.TotalQuestions : 10, 5, 25);

@@ -28,6 +28,19 @@ export interface CandidateProfileDto {
   defaultCvTitle?: string;
   email?: string;
   phoneNumber?: string;
+  /** false: thông tin liên hệ + CV đang ẩn, cần mở khóa (trừ lượt xem hồ sơ theo gói) */
+  isContactUnlocked?: boolean;
+}
+
+export interface CandidateContactDto {
+  candidateId: number;
+  email?: string;
+  phoneNumber?: string;
+  defaultCvUrl?: string;
+  defaultCvTitle?: string;
+  chargedThisTime: boolean;
+  usedThisMonth: number;
+  monthlyLimit: number;
 }
 
 export interface UpdateProfileDto {

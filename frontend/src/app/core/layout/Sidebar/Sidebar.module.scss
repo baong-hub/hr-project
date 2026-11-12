@@ -45,6 +45,8 @@
 
 .logo {
   display: flex;
+  text-decoration: none;
+  color: inherit;
   align-items: center;
   gap: var(--space-2);
   flex-shrink: 0;
@@ -203,4 +205,19 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   opacity: 0.8;
+}
+
+// ===== Mobile / tablet (< 1024px): sidebar là drawer ẩn ngoài màn hình, mở bằng nút hamburger =====
+@media (max-width: 1023px) {
+  .sidebar {
+    width: var(--layout-sidebar-width-expanded);
+    transform: translateX(-100%);
+    transition: transform var(--transition-base);
+    box-shadow: none;
+  }
+
+  .mobileOpen {
+    transform: translateX(0);
+    box-shadow: 8px 0 24px rgba(0, 0, 0, 0.25);
+  }
 }

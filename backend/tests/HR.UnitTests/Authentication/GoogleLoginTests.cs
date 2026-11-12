@@ -43,7 +43,7 @@ public class GoogleLoginTests : IDisposable
     public async Task GoogleLogin_WithoutGoogleToken_ShouldThrowBadRequestException()
     {
         // Arrange
-        var handler = new GoogleLoginCommandHandler(_context, _jwtService, _passwordHasher, _logger);
+        var handler = new GoogleLoginCommandHandler(_context, _jwtService, _passwordHasher, _logger, Substitute.For<ICurrentUserService>());
         var command = new GoogleLoginCommand(
             Email: "attacker@fake.com",
             GoogleToken: null,
@@ -63,7 +63,7 @@ public class GoogleLoginTests : IDisposable
     public async Task GoogleLogin_WithInvalidGoogleToken_ShouldThrowUnauthorizedException()
     {
         // Arrange
-        var handler = new GoogleLoginCommandHandler(_context, _jwtService, _passwordHasher, _logger);
+        var handler = new GoogleLoginCommandHandler(_context, _jwtService, _passwordHasher, _logger, Substitute.For<ICurrentUserService>());
         var command = new GoogleLoginCommand(
             Email: "victim@example.com",
             GoogleToken: "invalid_unverified_bogus_token_12345",

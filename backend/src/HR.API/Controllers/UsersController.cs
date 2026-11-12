@@ -61,15 +61,8 @@ public class UsersController(IMediator mediator) : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { message = "Khôi phục mật khẩu thành công." }));
     }
 
-    [HttpGet("{id:int}/password")]
-    [RequirePermission("user:view")]
-    public async Task<IActionResult> GetPassword(int id)
-    {
-        var password = await mediator.Send(new GetUserPasswordQuery(id));
-        return Ok(ApiResponse<string>.Ok(password));
-    }
-
     [HttpPost("{id:int}/avatar")]
+    [RequestSizeLimit(5 * 1024 * 1024)]
     [RequirePermission("user:update")]
     public async Task<IActionResult> UploadAvatar(int id, IFormFile file)
     {

@@ -24,11 +24,11 @@ export const userSettingService = {
     return api.put(`${BASE_URL}/columns/${gridKey}`, { columnSettingsJson });
   },
 
-  getSystemConfigsGrouped(): Promise<{ data: ApiResponse<Array<{ groupName: string; items: Array<{ id: number; configKey: string; configValue: string; group?: string; description?: string; updatedAt: string }> }>> }> {
+  getSystemConfigsGrouped(): Promise<{ data: ApiResponse<Array<{ groupName: string; items: Array<{ id: number; configKey: string; configValue: string; group?: string; description?: string; updatedAt: string; isSecret?: boolean; hasValue?: boolean; hasFileFallback?: boolean }> }>> }> {
     return api.get(`${BASE_URL}/system-configs`);
   },
 
-  updateSystemConfigs(items: Array<{ configKey: string; configValue: string }>): Promise<{ data: ApiResponse<Record<string, string>> }> {
+  updateSystemConfigs(items: Array<{ configKey: string; configValue: string; clear?: boolean }>): Promise<{ data: ApiResponse<Record<string, string>> }> {
     return api.put(`${BASE_URL}/system-configs`, { items });
   }
 };

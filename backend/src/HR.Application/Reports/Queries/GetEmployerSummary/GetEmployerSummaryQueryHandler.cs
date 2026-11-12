@@ -85,8 +85,7 @@ public class GetEmployerSummaryQueryHandler : IRequestHandler<GetEmployerSummary
         // Query all offers created for this employer's jobs
         var offersInPeriod = await _context.JobOffers
             .Where(o => jobIds.Contains(o.JobId) && o.DeletedAt == null &&
-                        (o.IssuedAt >= fromDate || o.CreatedAt >= fromDate) &&
-                        (o.IssuedAt <= toDate || o.CreatedAt <= toDate))
+                        o.IssuedAt >= fromDate && o.IssuedAt <= toDate) // IssuedAt luôn có giá trị: ngày phát hành offer
             .ToListAsync(cancellationToken);
 
         var totalOffers = offersInPeriod.Count;
@@ -110,21 +109,36 @@ public class GetEmployerSummaryQueryHandler : IRequestHandler<GetEmployerSummary
         }
 
         var hiredApps = await _context.Applications
-            .Where(a => jobIds.Contains(a.JobId) && 
+            .Where(a => jobIds.Contains(a.JobId) &&
                 a.AppliedAt >= fromDate && a.AppliedAt <= toDate &&
                 a.Status == Domain.Enums.ApplicationStatus.HIRED && a.DeletedAt == null)
-            .Select(a => new { a.AppliedAt, a.UpdatedAt })
+            .Select(a => new { a.Id, a.AppliedAt, a.UpdatedAt })
             .ToListAsync(cancellationToken);
 
+        // Thời điểm nhận việc thật = lúc ứng viên chấp nhận/ký offer; không có offer thì lấy lần cập nhật cuối (lúc chuyển HIRED).
+        // Không ép tối thiểu 0.5 ngày và không tự điền 0.5 khi thiếu dữ liệu (trước đây làm số liệu bị "ảo").
+        var hiredAppIds = hiredApps.Select(a => a.Id).ToList();
+        var acceptedAt = hiredAppIds.Count > 0
+            ? (await _context.JobOffers
+                .Where(o => hiredAppIds.Contains(o.ApplicationId) && o.Status == Domain.Enums.JobOfferStatus.ACCEPTED && o.DeletedAt == null)
+                .Select(o => new { o.ApplicationId, At = o.RespondedAt ?? o.SignedAt })
+                .ToListAsync(cancellationToken))
+                .Where(o => o.At.HasValue)
+                .GroupBy(o => o.ApplicationId)
+                .ToDictionary(g => g.Key, g => g.Min(o => o.At!.Value))
+            : new Dictionary<int, DateTime>();
+
         var averageTimeToHireDays = hiredApps.Count > 0
-            ? Math.Round(hiredApps.Average(a => Math.Max(0.5, (a.UpdatedAt - a.AppliedAt).TotalDays)), 1)
-            : (totalHired > 0 ? 0.5 : 0.0);
+            ? Math.Round(hiredApps.Average(a =>
+                Math.Max(0, ((acceptedAt.TryGetValue(a.Id, out var at) ? at : a.UpdatedAt) - a.AppliedAt).TotalDays)), 1)
+            : 0.0;
 
         var offerAcceptanceRate = totalOffers > 0
             ? Math.Round((double)totalHired / totalOffers * 100, 1)
             : 0.0;
 
-        // Top performing jobs
+        // Top performing jobs — cùng khoảng thời gian với các thẻ số liệu (trước đây đếm toàn thời gian
+        // nên bảng hiện 63 lượt xem trong khi thẻ "Lượt xem" của kỳ chỉ có 3)
         var topJobsData = await _context.Jobs
             .Where(j => j.EmployerId == employer.Id && j.DeletedAt == null)
             .Select(j => new
@@ -132,8 +146,10 @@ public class GetEmployerSummaryQueryHandler : IRequestHandler<GetEmployerSummary
                 j.Id,
                 j.Title,
                 j.Status,
-                Apps = _context.Applications.Count(a => a.JobId == j.Id && a.DeletedAt == null),
-                Views = _context.JobViewLogs.Count(v => v.JobId == j.Id)
+                Apps = _context.Applications.Count(a => a.JobId == j.Id && a.DeletedAt == null
+                    && a.AppliedAt >= fromDate && a.AppliedAt <= toDate),
+                Views = _context.JobViewLogs.Count(v => v.JobId == j.Id
+                    && v.ViewedAt >= fromDate && v.ViewedAt <= toDate)
             })
             .OrderByDescending(j => j.Apps)
             .ThenByDescending(j => j.Views)

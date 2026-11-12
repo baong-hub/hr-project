@@ -377,6 +377,47 @@ namespace HR.Infrastructure.Migrations
                     b.ToTable("candidate_certificates", (string)null);
                 });
 
+            modelBuilder.Entity("HR.Domain.Entities.CandidateContactUnlock", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CandidateId")
+                        .HasColumnType("int")
+                        .HasColumnName("candidate_id");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("int")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("UnlockedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("unlocked_at");
+
+                    b.Property<int>("UnlockedByUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("unlocked_by_user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_candidate_contact_unlocks");
+
+                    b.HasIndex("CandidateId")
+                        .HasDatabaseName("ix_candidate_contact_unlocks_candidate_id");
+
+                    b.HasIndex("CompanyId", "CandidateId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_candidate_contact_unlocks_company_id_candidate_id");
+
+                    b.HasIndex("CompanyId", "UnlockedAt")
+                        .HasDatabaseName("ix_candidate_contact_unlocks_company_id_unlocked_at");
+
+                    b.ToTable("candidate_contact_unlocks", (string)null);
+                });
+
             modelBuilder.Entity("HR.Domain.Entities.CandidateCv", b =>
                 {
                     b.Property<int>("Id")
@@ -938,6 +979,10 @@ namespace HR.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_companies");
 
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("uq_companies_code");
+
                     b.HasIndex("IndustryCode")
                         .HasDatabaseName("idx_companies_industry_code");
 
@@ -986,6 +1031,11 @@ namespace HR.Infrastructure.Migrations
                         .HasColumnType("date")
                         .HasColumnName("end_date");
 
+                    b.Property<string>("LastPaymentOrderId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("last_payment_order_id");
+
                     b.Property<int>("MaxCvViews")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
@@ -1031,6 +1081,72 @@ namespace HR.Infrastructure.Migrations
                         .HasDatabaseName("ix_company_subscriptions_company_id");
 
                     b.ToTable("company_subscriptions", (string)null);
+                });
+
+            modelBuilder.Entity("HR.Domain.Entities.ContactRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
+                        .HasColumnName("email");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("full_name");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("ip_address");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("varchar(4000)")
+                        .HasColumnName("message");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("phone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("topic");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_contact_requests");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("ix_contact_requests_status_created_at");
+
+                    b.ToTable("contact_requests", (string)null);
                 });
 
             modelBuilder.Entity("HR.Domain.Entities.Conversation", b =>
@@ -1396,6 +1512,10 @@ namespace HR.Infrastructure.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("text")
                         .HasColumnName("notes");
+
+                    b.Property<DateTime?>("ReminderSentAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("reminder_sent_at");
 
                     b.Property<string>("RoundName")
                         .IsRequired()
@@ -3512,7 +3632,8 @@ namespace HR.Infrastructure.Migrations
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<string>("Browser")
-                        .HasColumnType("longtext")
+                        .HasMaxLength(512)
+                        .HasColumnType("varchar(512)")
                         .HasColumnName("browser");
 
                     b.Property<DateTime>("CreatedAt")
@@ -3532,7 +3653,8 @@ namespace HR.Infrastructure.Migrations
                         .HasColumnName("deleted_by");
 
                     b.Property<string>("DeviceName")
-                        .HasColumnType("longtext")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
                         .HasColumnName("device_name");
 
                     b.Property<DateTime>("ExpiresAt")
@@ -3540,7 +3662,8 @@ namespace HR.Infrastructure.Migrations
                         .HasColumnName("expires_at");
 
                     b.Property<string>("IpAddress")
-                        .HasColumnType("longtext")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("ip_address");
 
                     b.Property<bool>("IsRevoked")
@@ -3552,7 +3675,8 @@ namespace HR.Infrastructure.Migrations
                         .HasColumnName("last_active_at");
 
                     b.Property<string>("RefreshToken")
-                        .HasColumnType("longtext")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("refresh_token");
 
                     b.Property<DateTime?>("RevokedAt")
@@ -3565,7 +3689,8 @@ namespace HR.Infrastructure.Migrations
 
                     b.Property<string>("SessionId")
                         .IsRequired()
-                        .HasColumnType("longtext")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("session_id");
 
                     b.Property<DateTime>("UpdatedAt")
@@ -3583,8 +3708,15 @@ namespace HR.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_user_sessions");
 
-                    b.HasIndex("UserId")
-                        .HasDatabaseName("ix_user_sessions_user_id");
+                    b.HasIndex("RefreshToken")
+                        .HasDatabaseName("ix_user_sessions_refresh_token");
+
+                    b.HasIndex("SessionId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_user_sessions_session_id");
+
+                    b.HasIndex("UserId", "IsRevoked")
+                        .HasDatabaseName("ix_user_sessions_user_id_is_revoked");
 
                     b.ToTable("user_sessions");
                 });
@@ -3835,6 +3967,27 @@ namespace HR.Infrastructure.Migrations
                         .HasConstraintName("fk_candidate_certificates_candidates");
 
                     b.Navigation("Candidate");
+                });
+
+            modelBuilder.Entity("HR.Domain.Entities.CandidateContactUnlock", b =>
+                {
+                    b.HasOne("HR.Domain.Entities.Candidate", "Candidate")
+                        .WithMany()
+                        .HasForeignKey("CandidateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_candidate_contact_unlocks_candidates_candidate_id");
+
+                    b.HasOne("HR.Domain.Entities.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_candidate_contact_unlocks_companies_company_id");
+
+                    b.Navigation("Candidate");
+
+                    b.Navigation("Company");
                 });
 
             modelBuilder.Entity("HR.Domain.Entities.CandidateCv", b =>

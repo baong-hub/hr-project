@@ -47,7 +47,7 @@ public class SaveAssessmentTemplateCommandHandler(
 
         var userId = currentUserService.UserId;
         var employer = await context.Employers.FirstOrDefaultAsync(e => e.UserId == userId, cancellationToken);
-        var isAdmin = currentUserService.Username == "admin";
+        var isAdmin = currentUserService.IsAdmin; // Username là email -> so "admin" không bao giờ đúng
 
         if (!isAdmin && (employer == null || job.CompanyId != employer.CompanyId))
         {

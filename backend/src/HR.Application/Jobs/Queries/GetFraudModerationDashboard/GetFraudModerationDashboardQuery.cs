@@ -50,7 +50,7 @@ public class GetFraudModerationDashboardQueryHandler(IApplicationDbContext conte
             .Take(30)
             .ToListAsync(cancellationToken);
 
-        var now = DateTime.UtcNow;
+        var now = DateTime.Now;
         var flaggedJobDtos = flaggedJobEntities.Select(j => new JobDto(
             j.Id,
             j.EmployerId,

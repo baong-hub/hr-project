@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Domain.Enums;
 using MediatR;
@@ -228,7 +229,7 @@ public class GetApplicationsQueryHandler(IApplicationDbContext context, ICurrent
     }
 }
 
-public class GetApplicationByIdQueryHandler(IApplicationDbContext context)
+public class GetApplicationByIdQueryHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
     : IRequestHandler<GetApplicationByIdQuery, ApplicationDto?>
 {
     public async Task<ApplicationDto?> Handle(GetApplicationByIdQuery request, CancellationToken cancellationToken)
@@ -241,7 +242,9 @@ public class GetApplicationByIdQueryHandler(IApplicationDbContext context)
             .Include(a => a.CandidateCv)
             .FirstOrDefaultAsync(a => a.Id == request.Id, cancellationToken);
 
-        if (a == null) return null;
+        // Chặn IDOR: không có quyền thì trả như không tồn tại
+        if (a == null || !await context.CanAccessCandidateRecordAsync(currentUserService, a.CandidateId, a.Job?.CompanyId, cancellationToken))
+            return null;
 
         var score = a.MatchScore ?? GetApplicationsQueryHandler.CalculateMatchScore(a.Job?.Title ?? string.Empty, a.Job?.Requirements ?? string.Empty, a.Candidate?.Skills, a.Candidate?.ExperienceSummary);
         var strengths = !string.IsNullOrEmpty(a.AiStrengthsJson) ? JsonSerializer.Deserialize<List<string>>(a.AiStrengthsJson) : null;

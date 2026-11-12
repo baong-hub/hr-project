@@ -53,6 +53,15 @@ public class ApplicationsController(IMediator mediator) : ControllerBase
         return Ok(result);
     }
 
+    // Ứng viên rút hồ sơ của chính mình
+    [HttpPost("{id:int}/withdraw")]
+    [RequirePermission("job:apply")]
+    public async Task<IActionResult> Withdraw(int id, [FromBody] WithdrawApplicationRequest? request)
+    {
+        var result = await mediator.Send(new HR.Application.Applications.Commands.WithdrawApplication.WithdrawApplicationCommand(id, request?.Reason));
+        return Ok(ApiResponse<bool>.Ok(result));
+    }
+
     [HttpPost("{id:int}/evaluate-ai")]
     [RequirePermission("job:manage")]
     public async Task<IActionResult> EvaluateAi(int id)
@@ -61,3 +70,4 @@ public class ApplicationsController(IMediator mediator) : ControllerBase
         return Ok(ApiResponse<ApplicationDto>.Ok(result));
     }
 }
+public record WithdrawApplicationRequest(string? Reason);

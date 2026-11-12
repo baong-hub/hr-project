@@ -6,6 +6,7 @@ using HR.Application.Common.Exceptions;
 using HR.Application.Common.Models;
 using HR.Domain.Entities;
 using HR.Domain.Enums;
+using HR.Domain.Rules;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -43,7 +44,7 @@ public class ChangeApplicationStatusHandler(
         var userId = currentUserService.UserId;
         var employer = await context.Employers
             .FirstOrDefaultAsync(e => e.UserId == userId, cancellationToken);
-        var isAdmin = currentUserService.Username == "admin";
+        var isAdmin = currentUserService.IsAdmin;
 
         // Kiểm tra quyền sở hữu: Tin tuyển dụng của đơn nộp phải thuộc employerId của user hiện tại
         if (!isAdmin && (employer == null || (job != null && job.CompanyId != employer.CompanyId)))
@@ -53,6 +54,12 @@ public class ChangeApplicationStatusHandler(
 
         if (Enum.TryParse<ApplicationStatus>(request.Status, true, out var newStatus))
         {
+            if (!ApplicationStatusRules.CanTransition(app.Status, newStatus))
+            {
+                throw new BadRequestException("APPLICATION_INVALID_STATUS_TRANSITION",
+                    $"Không thể chuyển hồ sơ từ {app.Status} sang {newStatus}.");
+            }
+
             app.Status = newStatus;
             app.UpdatedAt = DateTime.Now;
             app.UpdatedBy = userId;
@@ -112,7 +119,7 @@ public class ChangeApplicationStatusHandler(
                         null,
                         null,
                         "Vui lòng xem chi tiết trên hệ thống HR Portal.",
-                        cancellationToken);
+                        CancellationToken.None); // chạy nền: không hủy theo request
                 }
                 else if (newStatus == ApplicationStatus.SHORTLISTED)
                 {
@@ -121,7 +128,7 @@ public class ChangeApplicationStatusHandler(
                         candidateName,
                         jobTitle,
                         companyName,
-                        cancellationToken);
+                        CancellationToken.None); // chạy nền: không hủy theo request
                 }
                 else
                 {
@@ -132,7 +139,7 @@ public class ChangeApplicationStatusHandler(
                         companyName,
                         newStatus.ToString(),
                         null,
-                        cancellationToken);
+                        CancellationToken.None); // chạy nền: không hủy theo request
                 }
             }
 

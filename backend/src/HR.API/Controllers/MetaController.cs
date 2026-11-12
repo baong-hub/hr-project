@@ -37,14 +37,19 @@ public class MetaController(IApplicationDbContext context) : ControllerBase
     [ResponseCache(Duration = 60)]
     public async Task<IActionResult> GetProvinces(CancellationToken cancellationToken)
     {
-        var now = DateTime.UtcNow;
+        var now = DateTime.Now;
 
-        var counts = await context.Jobs
+        var rawCounts = await context.Jobs
             .AsNoTracking()
             .Where(j => j.Status == JobStatus.PUBLISHED && j.ExpiredAt >= now && j.ProvinceCode != null)
             .GroupBy(j => j.ProvinceCode!)
             .Select(g => new { Code = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Code, x => x.Count, cancellationToken);
+            .ToListAsync(cancellationToken);
+
+        // DB còn lẫn mã cũ (IT, HN, ...) và mã chuẩn: gộp số đếm về mã chuẩn để khớp danh mục
+        var counts = rawCounts
+            .GroupBy(x => AdministrativeReference.CanonicalProvinceCode(x.Code), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Count), StringComparer.OrdinalIgnoreCase);
 
         var result = AdministrativeReference.Provinces.Select(p => new ProvinceMetaDto(
             p.Code,
@@ -62,14 +67,19 @@ public class MetaController(IApplicationDbContext context) : ControllerBase
     [ResponseCache(Duration = 60)]
     public async Task<IActionResult> GetIndustries(CancellationToken cancellationToken)
     {
-        var now = DateTime.UtcNow;
+        var now = DateTime.Now;
 
-        var counts = await context.Jobs
+        var rawCounts = await context.Jobs
             .AsNoTracking()
             .Where(j => j.Status == JobStatus.PUBLISHED && j.ExpiredAt >= now && j.CategoryCode != null)
             .GroupBy(j => j.CategoryCode!)
             .Select(g => new { Code = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Code, x => x.Count, cancellationToken);
+            .ToListAsync(cancellationToken);
+
+        // DB còn lẫn mã cũ (IT, HN, ...) và mã chuẩn: gộp số đếm về mã chuẩn để khớp danh mục
+        var counts = rawCounts
+            .GroupBy(x => AdministrativeReference.CanonicalCategoryCode(x.Code), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Count), StringComparer.OrdinalIgnoreCase);
 
         var result = AdministrativeReference.Categories.Select(cat => new IndustryMetaDto(
             cat.Code,

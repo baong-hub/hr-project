@@ -12,6 +12,18 @@ import { Modal } from '../../../shared/components/modal/Modal';
 import { IndustrySelect } from '../../../shared/components/search/IndustrySelect';
 import { ProvinceSelect } from '../../../shared/components/search/ProvinceSelect';
 
+
+// Nhãn cấp độ phải chứa từ khoá mà bộ lọc kinh nghiệm (JobFilteringHelper.ApplyExperienceLevel) nhận diện
+const EXPERIENCE_OPTIONS: { value: string; label: string; yearsMin: number | null }[] = [
+  { value: 'Thực tập sinh (Intern)', label: 'Thực tập sinh', yearsMin: 0 },
+  { value: 'Fresher (Mới tốt nghiệp)', label: 'Mới tốt nghiệp / Fresher', yearsMin: 0 },
+  { value: 'Junior (1-2 năm)', label: 'Junior (1-2 năm)', yearsMin: 1 },
+  { value: 'Middle (3-5 năm)', label: 'Middle (3-5 năm)', yearsMin: 3 },
+  { value: 'Senior (5+ năm)', label: 'Senior (trên 5 năm)', yearsMin: 5 },
+  { value: 'Trưởng nhóm (Lead)', label: 'Trưởng nhóm / Lead', yearsMin: null },
+  { value: 'Quản lý (Manager)', label: 'Quản lý / Manager', yearsMin: null },
+];
+
 export const JobFormPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -27,6 +39,9 @@ export const JobFormPage: React.FC = () => {
   const [category, setCategory] = useState('');
   const [categoryCode, setCategoryCode] = useState('');
   const [employmentType, setEmploymentType] = useState('Full-time');
+  const [workMode, setWorkMode] = useState<'ONSITE' | 'HYBRID' | 'REMOTE'>('ONSITE');
+  const [experienceLevel, setExperienceLevel] = useState('Middle (3-5 năm)');
+  const [experienceYearsMin, setExperienceYearsMin] = useState<number | null>(3);
   const [city, setCity] = useState('Hà Nội');
   const [provinceCode, setProvinceCode] = useState('ha-noi');
   const [district, setDistrict] = useState('');
@@ -64,6 +79,10 @@ export const JobFormPage: React.FC = () => {
               if (matched) setCategoryCode(matched.code);
             }
             setEmploymentType(job.employmentType || 'Full-time');
+            const wm = String(job.workMode || 'ONSITE').toUpperCase();
+            setWorkMode(wm === 'REMOTE' || wm === 'HYBRID' ? wm : 'ONSITE');
+            if (job.experienceLevel) setExperienceLevel(job.experienceLevel);
+            setExperienceYearsMin(job.experienceYearsMin ?? null);
             setCity(job.city || 'Hà Nội');
             if (job.provinceCode) {
               setProvinceCode(job.provinceCode);
@@ -175,12 +194,12 @@ export const JobFormPage: React.FC = () => {
         provinceCode: provinceCode || null,
         district: district.trim() || null,
         office: office.trim() || null,
-        workMode: 'ONSITE',
+        workMode,
         salaryType: isNegotiable ? 'NEGOTIABLE' : 'RANGE',
         salaryFrom: isNegotiable || !salaryFrom ? null : parseFloat(salaryFrom),
         salaryTo: isNegotiable || !salaryTo ? null : parseFloat(salaryTo),
-        experienceLevel: 'Middle',
-        experienceYearsMin: null,
+        experienceLevel,
+        experienceYearsMin,
         education: null,
         description: description.trim(),
         requirements: requirements.trim(),
@@ -312,6 +331,37 @@ export const JobFormPage: React.FC = () => {
                 { value: 'Contract', label: 'Contract' },
                 { value: 'Freelance', label: 'Freelance' },
                 { value: 'Internship', label: 'Internship' }
+              ]}
+            />
+          </div>
+
+          <div className={styles.grid2}>
+            <FormField
+              label="Hình thức làm việc"
+              control="select"
+              value={workMode}
+              onChange={(e) => setWorkMode(e.target.value as 'ONSITE' | 'HYBRID' | 'REMOTE')}
+              options={[
+                { value: 'ONSITE', label: 'Tại văn phòng' },
+                { value: 'HYBRID', label: 'Linh hoạt (Hybrid)' },
+                { value: 'REMOTE', label: 'Làm từ xa (Remote)' }
+              ]}
+            />
+            <FormField
+              label="Kinh nghiệm yêu cầu"
+              control="select"
+              value={experienceLevel}
+              onChange={(e) => {
+                const opt = EXPERIENCE_OPTIONS.find((o) => o.value === e.target.value);
+                setExperienceLevel(e.target.value);
+                setExperienceYearsMin(opt ? opt.yearsMin : null);
+              }}
+              options={[
+                // Tin cũ có nhãn tự do (vd "Trên 5 năm kinh nghiệm"): giữ nguyên lựa chọn khi sửa tin
+                ...(EXPERIENCE_OPTIONS.some((o) => o.value === experienceLevel)
+                  ? []
+                  : [{ value: experienceLevel, label: experienceLevel }]),
+                ...EXPERIENCE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))
               ]}
             />
           </div>

@@ -1,160 +1,115 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
-using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
-using HR.Application.Common.Interfaces;
 using HR.Application.Common.Models;
 using HR.Application.Cvs.Dtos;
 using HR.Domain.Entities;
 using HR.Domain.Enums;
-using HR.Infrastructure.Persistence;
-using Microsoft.AspNetCore.Mvc.Testing;
+using HR.IntegrationTests.Common;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using NSubstitute;
-using Testcontainers.MySql;
 using Xunit;
 
 namespace HR.IntegrationTests.Cvs;
 
-public class CandidatesControllerIntegrationTests : IClassFixture<CandidatesControllerIntegrationTests.MySqlFixture>
+[Collection(IntegrationTestCollection.Name)]
+public class CandidatesControllerIntegrationTests : IAsyncLifetime
 {
-    private readonly MySqlFixture _fixture;
-    private readonly HttpClient _client;
+    private readonly HrApiFactory _factory;
 
-    public CandidatesControllerIntegrationTests(MySqlFixture fixture)
+    public CandidatesControllerIntegrationTests(HrApiFactory factory)
     {
-        _fixture = fixture;
-        _client = _fixture.CreateClient();
+        _factory = factory;
     }
+
+    public Task InitializeAsync() => _factory.ResetDatabaseAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private Task SeedPublicAndPrivateCandidatesAsync() => _factory.WithDbAsync(async db =>
+    {
+        await TestDatabaseHelper.CreateCandidateAsync(db, 101, "Public Candidate A", CandidateVisibilityStatus.PUBLIC);
+        await TestDatabaseHelper.CreateCandidateAsync(db, 102, "Private Candidate B", CandidateVisibilityStatus.PRIVATE);
+    });
 
     [Fact]
     public async Task GetCandidates_WhenSearchAsEmployer_ShouldOnlyReturnPublicCandidates()
     {
         // Arrange
-        // Mock Employer search role authorization permissions
-        _fixture.CurrentUserServiceMock.UserId.Returns(50);
-        _fixture.CurrentUserServiceMock.HasPermission("cv:search").Returns(true);
-
-        using (var scope = _fixture.Services.CreateScope())
+        await SeedPublicAndPrivateCandidatesAsync();
+        await _factory.WithDbAsync(async db =>
         {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-
-            // Clean previous records to prevent leaks
-            db.CandidateSkills.RemoveRange(db.CandidateSkills);
-            db.Skills.RemoveRange(db.Skills);
-            db.CandidateCvs.RemoveRange(db.CandidateCvs);
-            db.Candidates.RemoveRange(db.Candidates);
-            db.Users.RemoveRange(db.Users);
-            await db.SaveChangesAsync();
-
-            // Create 2 users for candidates
-            var user1 = new User { Id = 101, Username = "candidate1", Email = "cand1@example.com" };
-            var user2 = new User { Id = 102, Username = "candidate2", Email = "cand2@example.com" };
-            db.Users.AddRange(user1, user2);
-            await db.SaveChangesAsync();
-
-            // Create 1 PUBLIC and 1 PRIVATE candidates
-            var publicCandidate = new Candidate
-            {
-                Id = 101,
-                UserId = 101,
-                FullName = "Public Candidate A",
-                VisibilityStatus = CandidateVisibilityStatus.PUBLIC
-            };
-
-            var privateCandidate = new Candidate
-            {
-                Id = 102,
-                UserId = 102,
-                FullName = "Private Candidate B",
-                VisibilityStatus = CandidateVisibilityStatus.PRIVATE
-            };
-
-            db.Candidates.AddRange(publicCandidate, privateCandidate);
-            await db.SaveChangesAsync();
-        }
+            await TestDatabaseHelper.CreateCompanyAsync(db, 100, "Hiring Corp");
+            await TestDatabaseHelper.CreateEmployerAsync(db, userId: 50, employerId: 50, companyId: 100);
+        });
+        var client = await _factory.CreateClientForUserAsync(50);
 
         // Act
-        var response = await _client.GetAsync("/api/v1/candidates?search=Candidate");
+        var response = await client.GetAsync("/api/v1/candidates?search=Candidate");
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var apiResult = await response.Content.ReadFromJsonAsync<ApiResponse<List<CandidateProfileDto>>>();
+        var apiResult = await response.Content.ReadFromJsonAsync<ApiResponse<PagedResult<CandidateProfileDto>>>();
         apiResult.Should().NotBeNull();
         apiResult!.Success.Should().BeTrue();
         apiResult.Data.Should().NotBeNull();
-        
+
         // Output list should only contain the public candidate
-        apiResult.Data.Should().ContainSingle();
-        apiResult.Data![0].FullName.Should().Be("Public Candidate A");
-        apiResult.Data[0].VisibilityStatus.Should().Be("PUBLIC");
+        apiResult.Data!.Items.Should().ContainSingle();
+        apiResult.Data.Meta.Total.Should().Be(1);
+        apiResult.Data.Items[0].FullName.Should().Be("Public Candidate A");
+        apiResult.Data.Items[0].VisibilityStatus.Should().Be("PUBLIC");
+    }
+
+    [Fact]
+    public async Task GetCandidates_WhenSearchAsCandidate_ShouldReturn403Forbidden()
+    {
+        // Arrange: the talent-pool search exposes contact details/CVs, so it is employer-only ("cv:search").
+        await SeedPublicAndPrivateCandidatesAsync();
+        var client = await _factory.CreateClientForUserAsync(101);
+
+        // Act
+        var response = await client.GetAsync("/api/v1/candidates?search=Candidate");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
     public async Task PatchSetDefaultCv_WhenValidCandidate_ShouldToggleMainCv()
     {
         // Arrange
-        var candidateUserId = 201;
-        _fixture.CurrentUserServiceMock.UserId.Returns(candidateUserId);
-        _fixture.CurrentUserServiceMock.HasPermission("cv:manage").Returns(true);
-
-        int cv1Id = 0;
-        int cv2Id = 0;
-
-        using (var scope = _fixture.Services.CreateScope())
+        const int candidateUserId = 201;
+        var (cv1Id, cv2Id) = await _factory.WithDbAsync(async db =>
         {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-
-            db.CandidateCvs.RemoveRange(db.CandidateCvs);
-            db.Candidates.RemoveRange(db.Candidates);
-            db.Users.RemoveRange(db.Users);
-            await db.SaveChangesAsync();
-
-            var user = new User { Id = candidateUserId, Username = "cand_def", Email = "cand_def@example.com" };
-            db.Users.Add(user);
-            await db.SaveChangesAsync();
-
-            var candidate = new Candidate
-            {
-                Id = 300,
-                UserId = candidateUserId,
-                FullName = "Candidate Default Test"
-            };
-            db.Candidates.Add(candidate);
-            await db.SaveChangesAsync();
+            await TestDatabaseHelper.CreateCandidateAsync(db, candidateUserId, "Candidate Default Test");
 
             var cv1 = new CandidateCv
             {
-                CandidateId = candidate.Id,
+                CandidateId = candidateUserId,
                 CvTitle = "First Main CV",
                 FileUrl = "/uploads/cvs/cv1.pdf",
                 IsDefault = true,
                 CvType = CvType.UPLOAD
             };
-
             var cv2 = new CandidateCv
             {
-                CandidateId = candidate.Id,
+                CandidateId = candidateUserId,
                 CvTitle = "Second CV",
                 FileUrl = "/uploads/cvs/cv2.pdf",
                 IsDefault = false,
                 CvType = CvType.UPLOAD
             };
-
             db.CandidateCvs.AddRange(cv1, cv2);
             await db.SaveChangesAsync();
-
-            cv1Id = cv1.Id;
-            cv2Id = cv2.Id;
-        }
+            return (cv1.Id, cv2.Id);
+        });
+        var client = await _factory.CreateClientForUserAsync(candidateUserId);
 
         // Act - Call PATCH set main to CV 2
-        var response = await _client.PatchAsync($"/api/v1/candidates/cvs/{cv2Id}/main", null);
+        var response = await client.PatchAsync($"/api/v1/candidates/cvs/{cv2Id}/main", null);
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -164,61 +119,32 @@ public class CandidatesControllerIntegrationTests : IClassFixture<CandidatesCont
         apiResult.Data.Should().BeTrue();
 
         // Verify state in MySQL database
-        using (var scope = _fixture.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var cvsInDb = await db.CandidateCvs.Where(c => c.CandidateId == 300).ToListAsync();
-            
-            var dbCv1 = cvsInDb.First(c => c.Id == cv1Id);
-            var dbCv2 = cvsInDb.First(c => c.Id == cv2Id);
-
-            dbCv1.IsDefault.Should().BeFalse(); // Cleared default flag
-            dbCv2.IsDefault.Should().BeTrue();  // Set default flag
-        }
+        var cvsInDb = await _factory.WithDbAsync(db => db.CandidateCvs.AsNoTracking().Where(c => c.CandidateId == candidateUserId).ToListAsync());
+        cvsInDb.First(c => c.Id == cv1Id).IsDefault.Should().BeFalse(); // Cleared default flag
+        cvsInDb.First(c => c.Id == cv2Id).IsDefault.Should().BeTrue();  // Set default flag
     }
 
-    public class MySqlFixture : WebApplicationFactory<Program>, IAsyncLifetime
+    [Fact]
+    public async Task PatchSetDefaultCv_WhenCvBelongsToAnotherCandidate_ShouldReturn403Forbidden()
     {
-        private readonly MySqlContainer _mysqlContainer = new MySqlBuilder()
-            .WithDatabase("hr_integration_test_db_cvs")
-            .WithUsername("test_user_cvs")
-            .WithPassword("test_password_cvs")
-            .Build();
-
-        public ICurrentUserService CurrentUserServiceMock { get; } = Substitute.For<ICurrentUserService>();
-
-        public async Task InitializeAsync()
+        // Arrange
+        var otherCvId = await _factory.WithDbAsync(async db =>
         {
-            await _mysqlContainer.StartAsync();
+            await TestDatabaseHelper.CreateCandidateAsync(db, 301);
+            await TestDatabaseHelper.CreateCandidateAsync(db, 302);
+            var cv = new CandidateCv { CandidateId = 302, CvTitle = "Not mine", FileUrl = "/uploads/cvs/x.pdf", CvType = CvType.UPLOAD };
+            db.CandidateCvs.Add(cv);
+            await db.SaveChangesAsync();
+            return cv.Id;
+        });
+        var client = await _factory.CreateClientForUserAsync(301);
 
-            using var scope = Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            await db.Database.MigrateAsync();
-        }
+        // Act
+        var response = await client.PatchAsync($"/api/v1/candidates/cvs/{otherCvId}/main", null);
 
-        public new async Task DisposeAsync()
-        {
-            await _mysqlContainer.StopAsync();
-            await _mysqlContainer.DisposeAsync();
-        }
-
-        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
-        {
-            builder.ConfigureServices(services =>
-            {
-                var descriptor = services.First(d => d.ServiceType == typeof(DbContextOptions<ApplicationDbContext>));
-                services.Remove(descriptor);
-
-                services.AddDbContext<ApplicationDbContext>(options =>
-                {
-                    options.UseMySql(_mysqlContainer.GetConnectionString(), ServerVersion.AutoDetect(_mysqlContainer.GetConnectionString()));
-                });
-
-                var currentUserServiceDescriptor = services.First(d => d.ServiceType == typeof(ICurrentUserService));
-                services.Remove(currentUserServiceDescriptor);
-
-                services.AddSingleton(CurrentUserServiceMock);
-            });
-        }
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var isDefault = await _factory.WithDbAsync(db => db.CandidateCvs.AsNoTracking().Where(c => c.Id == otherCvId).Select(c => c.IsDefault).SingleAsync());
+        isDefault.Should().BeFalse();
     }
 }

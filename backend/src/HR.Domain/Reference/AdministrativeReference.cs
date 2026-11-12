@@ -29,6 +29,66 @@ public static class AdministrativeReference
     public static IReadOnlyList<ProvinceItem> Provinces => _provinces.Value;
     public static IReadOnlyList<JobCategoryItem> Categories => _categories.Value;
 
+    /// <summary>Mã ngành cũ (dữ liệu seed trước chuẩn hoá) -> mã chuẩn. Bộ lọc/facet dùng để gộp hai loại mã.</summary>
+    private static readonly Dictionary<string, string> LegacyCategoryCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["IT"] = "cong-nghe-thong-tin",
+        ["SOFTWARE"] = "cong-nghe-thong-tin",
+        ["SALES"] = "kinh-doanh-ban-hang",
+        ["MARKETING"] = "marketing-truyen-thong",
+        ["FINANCE"] = "ngan-hang-tai-chinh",
+        ["BANKING"] = "ngan-hang-tai-chinh",
+        ["ACCOUNTING"] = "ke-toan-kiem-toan",
+        ["HR"] = "nhan-su-tuyen-dung",
+        ["MANUFACTURING"] = "san-xuat-van-hanh",
+        ["DESIGN"] = "thiet-ke-sang-tao",
+        ["CONSTRUCTION"] = "xay-dung-kien-truc",
+        ["REAL_ESTATE"] = "bat-dong-san",
+        ["LOGISTICS"] = "van-tai-kho-van-logistics",
+        ["HEALTHCARE"] = "y-te-duoc",
+        ["EDUCATION"] = "giao-duc-dao-tao",
+        ["HOSPITALITY"] = "nha-hang-khach-san",
+        ["CUSTOMER_SERVICE"] = "dich-vu-khach-hang",
+        ["LEGAL"] = "phap-ly",
+        ["ADMIN"] = "hanh-chinh-van-phong",
+    };
+
+    /// <summary>Mã tỉnh viết tắt cũ (HN, HCM...) -> mã chuẩn.</summary>
+    private static readonly Dictionary<string, string> LegacyProvinceCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["HN"] = "ha-noi",
+        ["HCM"] = "ho-chi-minh",
+        ["DN"] = "da-nang",
+        ["HP"] = "hai-phong",
+        ["CT"] = "can-tho",
+        ["TTH"] = "hue",
+        ["BN"] = "bac-ninh",
+    };
+
+    /// <summary>Các mã cũ tương ứng một mã ngành chuẩn (để lọc cả tin mang mã cũ).</summary>
+    public static IEnumerable<string> LegacyCategoryCodesOf(string code) =>
+        LegacyCategoryCodes.Where(kv => string.Equals(kv.Value, code, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key);
+
+    /// <summary>Các mã viết tắt cũ tương ứng một mã tỉnh chuẩn.</summary>
+    public static IEnumerable<string> LegacyProvinceCodesOf(string code) =>
+        LegacyProvinceCodes.Where(kv => string.Equals(kv.Value, code, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key);
+
+    /// <summary>Quy mã ngành đã lưu (cũ hoặc chuẩn) về mã chuẩn; không nhận ra thì giữ nguyên.</summary>
+    public static string CanonicalCategoryCode(string code)
+    {
+        if (LegacyCategoryCodes.TryGetValue(code, out var mapped)) return mapped;
+        var known = Categories.FirstOrDefault(c => string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase));
+        return known?.Code ?? code;
+    }
+
+    /// <summary>Quy mã tỉnh đã lưu (cũ hoặc chuẩn) về mã chuẩn; không nhận ra thì giữ nguyên.</summary>
+    public static string CanonicalProvinceCode(string code)
+    {
+        if (LegacyProvinceCodes.TryGetValue(code, out var mapped)) return mapped;
+        var known = Provinces.FirstOrDefault(p => string.Equals(p.Code, code, StringComparison.OrdinalIgnoreCase));
+        return known?.Code ?? code;
+    }
+
     public static string Normalize(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return string.Empty;
@@ -71,6 +131,7 @@ public static class AdministrativeReference
         // 1. Direct match on code
         var byCode = Provinces.FirstOrDefault(p => string.Equals(p.Code, raw, StringComparison.OrdinalIgnoreCase));
         if (byCode != null) return byCode.Code;
+        if (LegacyProvinceCodes.TryGetValue(raw, out var legacyProv)) return legacyProv;
 
         // 2. Exact match on normalized official name
         var byName = Provinces.FirstOrDefault(p => Normalize(p.Name) == norm);
@@ -129,62 +190,68 @@ public static class AdministrativeReference
         var byName = Categories.FirstOrDefault(c => Normalize(c.Name) == norm);
         if (byName != null) return byName.Code;
 
-        // Common keyword / legacy text mappings
-        if (norm.Contains("it") || norm.Contains("phan mem") || norm.Contains("lap trinh") || norm.Contains("software") || norm.Contains("developer") || norm.Contains("cong nghe thong tin"))
+        // Mã cũ của dữ liệu seed (IT, SALES, MANUFACTURING...)
+        if (LegacyCategoryCodes.TryGetValue(raw, out var legacyCat)) return legacyCat;
+
+        // Từ khóa phổ biến: khớp theo NGUYÊN TỪ (Contains("it") từng khớp nhầm "hospitality" -> CNTT)
+        var padded = " " + norm + " ";
+        bool Has(string word) => padded.Contains(" " + word + " ");
+
+        if (Has("it") || Has("phan mem") || Has("lap trinh") || Has("software") || Has("developer") || Has("cong nghe thong tin"))
             return "cong-nghe-thong-tin";
 
-        if (norm.Contains("ke toan") || norm.Contains("kiem toan") || norm.Contains("accounting") || norm.Contains("audit"))
+        if (Has("ke toan") || Has("kiem toan") || Has("accounting") || Has("audit"))
             return "ke-toan-kiem-toan";
 
-        if (norm.Contains("ban hang") || norm.Contains("kinh doanh") || norm.Contains("sales") || norm.Contains("sale"))
+        if (Has("ban hang") || Has("kinh doanh") || Has("sales") || Has("sale") || Has("b2b"))
             return "kinh-doanh-ban-hang";
 
-        if (norm.Contains("marketing") || norm.Contains("truyen thong") || norm.Contains("quang cao") || norm.Contains("pr") || norm.Contains("seo"))
+        if (Has("marketing") || Has("truyen thong") || Has("quang cao") || Has("pr") || Has("seo"))
             return "marketing-truyen-thong";
 
-        if (norm.Contains("nhan su") || norm.Contains("tuyen dung") || norm.Contains("hr") || norm.Contains("recruitment"))
+        if (Has("nhan su") || Has("tuyen dung") || Has("hr") || Has("recruitment") || Has("recruiter"))
             return "nhan-su-tuyen-dung";
 
-        if (norm.Contains("tai chinh") || norm.Contains("ngan hang") || norm.Contains("chuan khoan") || norm.Contains("finance") || norm.Contains("bank"))
+        if (Has("tai chinh") || Has("ngan hang") || Has("chung khoan") || Has("finance") || Has("bank") || Has("banking"))
             return "ngan-hang-tai-chinh";
 
-        if (norm.Contains("hanh chinh") || norm.Contains("van phong") || norm.Contains("thu ky") || norm.Contains("admin"))
+        if (Has("hanh chinh") || Has("van phong") || Has("thu ky") || Has("admin"))
             return "hanh-chinh-van-phong";
 
-        if (norm.Contains("cham soc khach hang") || norm.Contains("dich vu khach hang") || norm.Contains("cskh") || norm.Contains("customer service"))
+        if (Has("cham soc khach hang") || Has("dich vu khach hang") || Has("cskh") || Has("customer service"))
             return "dich-vu-khach-hang";
 
-        if (norm.Contains("bat dong san") || norm.Contains("nha dat") || norm.Contains("real estate"))
+        if (Has("bat dong san") || Has("nha dat") || Has("real estate"))
             return "bat-dong-san";
 
-        if (norm.Contains("xay dung") || norm.Contains("kien truc") || norm.Contains("noi that"))
+        if (Has("xay dung") || Has("kien truc") || Has("noi that"))
             return "xay-dung-kien-truc";
 
-        if (norm.Contains("co khi") || norm.Contains("che tao") || norm.Contains("tu dong hoa"))
+        if (Has("co khi") || Has("che tao") || Has("tu dong hoa"))
             return "co-khi-che-tao";
 
-        if (norm.Contains("dien") || norm.Contains("dien tu") || norm.Contains("vien thong"))
+        if (Has("dien") || Has("dien tu") || Has("vien thong"))
             return "dien-dien-tu-vien-thong";
 
-        if (norm.Contains("giao duc") || norm.Contains("dao tao") || norm.Contains("giang vien") || norm.Contains("giao vien"))
+        if (Has("giao duc") || Has("dao tao") || Has("giang vien") || Has("giao vien"))
             return "giao-duc-dao-tao";
 
-        if (norm.Contains("du lich") || norm.Contains("su kien") || norm.Contains("huong dan vien"))
+        if (Has("du lich") || Has("su kien") || Has("huong dan vien"))
             return "du-lich-su-kien";
 
-        if (norm.Contains("nha hang") || norm.Contains("khach san") || norm.Contains("am thuc") || norm.Contains("bep"))
+        if (Has("nha hang") || Has("khach san") || Has("am thuc") || Has("bep"))
             return "nha-hang-khach-san";
 
-        if (norm.Contains("y te") || norm.Contains("duoc") || norm.Contains("bac si") || norm.Contains("dieu duong"))
+        if (Has("y te") || Has("duoc") || Has("bac si") || Has("dieu duong"))
             return "y-te-duoc";
 
-        if (norm.Contains("van tai") || norm.Contains("kho van") || norm.Contains("logistics") || norm.Contains("giao nhan"))
+        if (Has("van tai") || Has("kho van") || Has("logistics") || Has("giao nhan"))
             return "van-tai-kho-van-logistics";
 
-        if (norm.Contains("xuat nhap khau") || norm.Contains("ngoai thuong") || norm.Contains("import") || norm.Contains("export"))
+        if (Has("xuat nhap khau") || Has("ngoai thuong") || Has("import") || Has("export"))
             return "xuat-nhap-khau";
 
-        if (norm.Contains("thiet ke") || norm.Contains("do hoa") || norm.Contains("ui ux") || norm.Contains("graphic"))
+        if (Has("thiet ke") || Has("do hoa") || Has("ui ux") || Has("graphic"))
             return "thiet-ke-sang-tao";
 
         // Partial match against categories

@@ -98,21 +98,30 @@ public class CandidatesController(IMediator mediator) : ControllerBase
 
     // EP-06: Tìm kiếm hồ sơ ứng viên (Dành cho Employer)
     [HttpGet]
-    [RequirePermission("cv:search", "cvs:view", "job:manage", "jobs:view")]
+    [RequirePermission("cv:search")] // Chỉ NTD: trả email/SĐT/CV của ứng viên
     public async Task<IActionResult> Search([FromQuery] SearchCandidatesQuery query)
     {
         var result = await mediator.Send(query);
-        return Ok(ApiResponse<List<CandidateProfileDto>>.Ok(result));
+        return Ok(ApiResponse<PagedResult<CandidateProfileDto>>.Ok(result));
     }
 
     public record InviteCandidateRequest(int JobId, string? Message);
 
     // EP-07: Mời ứng viên ứng tuyển vào Job (Active Talent Sourcing)
     [HttpPost("{id:int}/invite-job")]
-    [RequirePermission("job:manage", "jobs:create", "cv:search", "cvs:view")]
+    [RequirePermission("cv:search")] // Chỉ NTD (ứng viên cũng có cvs:view nên không dùng)
     public async Task<IActionResult> InviteJob(int id, [FromBody] InviteCandidateRequest request)
     {
         var result = await mediator.Send(new HR.Application.Cvs.Commands.InviteCandidateToJob.InviteCandidateToJobCommand(id, request.JobId, request.Message));
         return Ok(ApiResponse<bool>.Ok(result));
+    }
+
+    // Mở khóa email / SĐT / CV của ứng viên (trừ 1 lượt "xem hồ sơ" theo gói; mở lại ứng viên cũ không tốn lượt)
+    [HttpPost("{id:int}/unlock-contact")]
+    [RequirePermission("cv:search")]
+    public async Task<IActionResult> UnlockContact(int id)
+    {
+        var result = await mediator.Send(new HR.Application.Cvs.Commands.UnlockCandidateContact.UnlockCandidateContactCommand(id));
+        return Ok(ApiResponse<HR.Application.Cvs.Commands.UnlockCandidateContact.CandidateContactDto>.Ok(result));
     }
 }

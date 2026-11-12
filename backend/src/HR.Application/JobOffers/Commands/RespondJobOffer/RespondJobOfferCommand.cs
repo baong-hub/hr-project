@@ -71,6 +71,14 @@ public class RespondJobOfferCommandHandler(
                 offer.Application.Status = ApplicationStatus.HIRED;
                 offer.Application.UpdatedAt = DateTime.Now;
 
+                // Đếm số người đã tuyển; đủ chỉ tiêu thì đóng tin để không nhận thêm hồ sơ
+                offer.Job.HiredCount++;
+                if (offer.Job.HiredCount >= Math.Max(1, offer.Job.Openings) && offer.Job.Status == JobStatus.PUBLISHED)
+                {
+                    offer.Job.Status = JobStatus.CLOSED;
+                    offer.Job.UpdatedAt = DateTime.Now;
+                }
+
                 // Lưu chữ ký điện tử & Dấu thời gian pháp lý
                 offer.CandidateSignature = command.Request.SignatureData?.Trim();
                 offer.SignedAt = DateTime.Now;
@@ -112,7 +120,7 @@ public class RespondJobOfferCommandHandler(
                         null,
                         offer.CandidateResponseNote ?? "Ứng viên đã hoàn tất ký nhận Offer điện tử.",
                         null,
-                        cancellationToken);
+                        CancellationToken.None); // chạy nền: không hủy theo request
                 }
                 break;
 
@@ -146,7 +154,7 @@ public class RespondJobOfferCommandHandler(
                         offer.CandidateDesiredSalary,
                         offer.CandidateResponseNote,
                         null,
-                        cancellationToken);
+                        CancellationToken.None); // chạy nền: không hủy theo request
                 }
                 break;
 
@@ -181,7 +189,7 @@ public class RespondJobOfferCommandHandler(
                         null,
                         offer.CandidateResponseNote,
                         offer.DeclineReason,
-                        cancellationToken);
+                        CancellationToken.None); // chạy nền: không hủy theo request
                 }
                 break;
 

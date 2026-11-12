@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Exceptions;
 using HR.Application.Jobs.Dtos;
@@ -49,6 +50,9 @@ public class CreateJobCommandHandler : IRequestHandler<CreateJobCommand, JobDto>
         {
             throw new ForbiddenException("JOB_EMPLOYER_NOT_ACTIVE", "Tài khoản doanh nghiệp chưa được duyệt (VERIFIED).");
         }
+
+        // Hạn mức "tin đăng cùng lúc" theo gói dịch vụ
+        await _context.EnsureCanOpenJobAsync(employer.CompanyId.Value, cancellationToken);
 
         // Scan for potential fraud / scam triggers
         var scanResult = _fraudScanner.ScanJob(

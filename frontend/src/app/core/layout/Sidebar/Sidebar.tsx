@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { SIDEBAR_MENU, GUEST_SIDEBAR_MENU, type SidebarItem } from '../../config/sidebarMenu.config';
+import { SIDEBAR_MENU, GUEST_SIDEBAR_MENU, buildExploreMenu, type SidebarItem } from '../../config/sidebarMenu.config';
 import { Icon } from '../../../shared/ui/Icon/Icon';
 import styles from './Sidebar.module.scss';
 import { ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react';
@@ -12,9 +12,11 @@ import defaultLogoImg from '@/assets/logo.png';
 interface SidebarProps {
   expanded: boolean;
   onToggle: () => void;
+  /** Mobile (< 1024px): sidebar là drawer, true = đang mở */
+  mobileOpen?: boolean;
 }
 
-export const Sidebar = ({ expanded, onToggle }: SidebarProps) => {
+export const Sidebar = ({ expanded, onToggle, mobileOpen = false }: SidebarProps) => {
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
@@ -108,6 +110,10 @@ export const Sidebar = ({ expanded, onToggle }: SidebarProps) => {
     if (isSuperAdmin) return true;
     if (!code && !route) return true;
 
+    // Kiểm duyệt là chức năng quản trị: khớp quyền API /jobs/moderation-dashboard (job:moderate / user-role:view),
+    // không để rơi xuống các nhánh suy luận phía dưới (trước đây job:post của nhà tuyển dụng cũng mở menu này)
+    if (code === 'module:moderation') return permissions.includes('job:moderate') || permissions.includes('user-role:view');
+
     // 2. Ẩn các tính năng của Nhà tuyển dụng/Admin đối với ứng viên
     if (isCandidate && (
       code === 'menu:applications' || 
@@ -172,7 +178,7 @@ export const Sidebar = ({ expanded, onToggle }: SidebarProps) => {
       'module:site': ['site:view'],
       'module:master-data': ['master-data:view', 'master-data:create', 'master-data:update'],
       'module:organization': ['organization:view', 'organization:create', 'organization:update'],
-      'module:moderation': ['job:manage', 'system:view', 'job:post']
+      'module:moderation': ['job:moderate', 'user-role:view']
     };
 
     if (code && permMap[code]) {
@@ -471,15 +477,18 @@ export const Sidebar = ({ expanded, onToggle }: SidebarProps) => {
     }
   };
 
-  const visibleMenuItems = filterMenuItems(menus);
+  // Người đã đăng nhập: thêm nhóm "Khám phá" (trang công khai); bảng giá chỉ hữu ích cho NTD / Admin
+  const visibleMenuItems = isAuth
+    ? [...filterMenuItems(menus), buildExploreMenu(isEmployer || isSuperAdmin)]
+    : filterMenuItems(menus);
 
   return (
-    <aside className={`${styles.sidebar} ${expanded ? styles.expanded : ''}`}>
+    <aside className={`${styles.sidebar} ${expanded || mobileOpen ? styles.expanded : ''} ${mobileOpen ? styles.mobileOpen : ''}`}>
       <div className={styles.brand}>
-        <div className={styles.logo}>
+        <NavLink to="/" className={styles.logo} aria-label="Về trang chủ">
           <img src={companyLogo} alt="Logo" className={styles.logoImg} />
           {expanded && <span className={styles.logoText}>{companyCode}</span>}
-        </div>
+        </NavLink>
         {expanded && (
           <button className={styles.toggleBtn} onClick={onToggle}>
             <ChevronLeft size={20} />

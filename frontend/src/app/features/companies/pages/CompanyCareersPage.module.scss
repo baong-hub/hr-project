@@ -3,7 +3,8 @@
   flex-direction: column;
   gap: 32px;
   width: 100%;
-  padding: var(--space-2);
+  padding: var(--space-4, 16px) var(--space-6, 24px) var(--space-10, 48px); // cùng lề với các trang công khai khác
+  min-width: 0;
   box-sizing: border-box;
   font-family: inherit;
   color: var(--color-text-primary);
@@ -147,9 +148,9 @@
       }
 
       &.following {
-        background: var(--color-primary-soft, rgba(37, 99, 235, 0.08));
+        background: var(--color-primary-soft, rgba(140, 107, 40, 0.08));
         color: var(--color-primary);
-        border-color: var(--color-primary-soft, rgba(37, 99, 235, 0.15));
+        border-color: var(--color-primary-soft, rgba(140, 107, 40, 0.15));
       }
     }
 
@@ -165,12 +166,12 @@
       font-size: 13.5px;
       font-weight: 600;
       cursor: pointer;
-      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
+      box-shadow: 0 4px 14px rgba(140, 107, 40, 0.3);
       transition: all 0.2s ease;
 
       &:hover {
         transform: translateY(-2px);
-        box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4);
+        box-shadow: 0 6px 20px rgba(140, 107, 40, 0.4);
       }
     }
   }
@@ -223,7 +224,7 @@
     align-items: center;
     gap: 6px;
     padding: 4px 12px;
-    background: var(--color-primary-soft, rgba(37, 99, 235, 0.08));
+    background: var(--color-primary-soft, rgba(140, 107, 40, 0.08));
     color: var(--color-primary);
     border-radius: 9999px;
     font-size: 11.5px;
@@ -340,7 +341,7 @@
 
     &:hover {
       border-color: var(--color-primary);
-      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
+      box-shadow: 0 4px 12px rgba(140, 107, 40, 0.08);
       transform: translateX(4px);
     }
 
@@ -348,7 +349,7 @@
       width: 40px;
       height: 40px;
       border-radius: 10px;
-      background: var(--color-primary-soft, rgba(37, 99, 235, 0.08));
+      background: var(--color-primary-soft, rgba(140, 107, 40, 0.08));
       color: var(--color-primary);
       display: flex;
       align-items: center;
@@ -378,11 +379,11 @@
 /* OFFICE GALLERY */
 .galleryGrid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
 
   @media (max-width: 900px) {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   @media (max-width: 560px) {
@@ -452,7 +453,7 @@
 
   &:hover {
     border-color: var(--color-primary);
-    box-shadow: 0 8px 20px -4px rgba(37, 99, 235, 0.12);
+    box-shadow: 0 8px 20px -4px rgba(140, 107, 40, 0.12);
     transform: translateY(-2px);
   }
 
@@ -532,7 +533,7 @@
 
       &:focus {
         border-color: var(--color-primary);
-        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        box-shadow: 0 0 0 3px rgba(140, 107, 40, 0.12);
       }
     }
   }
@@ -599,9 +600,9 @@
     align-items: center;
     gap: 6px;
     padding: 8px 18px;
-    background: var(--color-primary-soft, rgba(37, 99, 235, 0.08));
+    background: var(--color-primary-soft, rgba(140, 107, 40, 0.08));
     color: var(--color-primary);
-    border: 1px solid var(--color-primary-soft, rgba(37, 99, 235, 0.15));
+    border: 1px solid var(--color-primary-soft, rgba(140, 107, 40, 0.15));
     border-radius: var(--radius-md, 8px);
     font-size: 13px;
     font-weight: 600;
@@ -661,7 +662,7 @@
       width: 44px;
       height: 44px;
       border-radius: 50%;
-      background: var(--color-primary-soft, rgba(37, 99, 235, 0.1));
+      background: var(--color-primary-soft, rgba(140, 107, 40, 0.1));
       color: var(--color-primary-hover);
       font-weight: 700;
       display: flex;
@@ -711,7 +712,7 @@
 
   &.faqOpen {
     border-color: var(--color-primary);
-    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
+    box-shadow: 0 4px 12px rgba(140, 107, 40, 0.08);
   }
 
   .faqQuestion {

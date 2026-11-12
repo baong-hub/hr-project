@@ -1,91 +1,200 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
+using HR.Domain.Entities;
+using HR.Domain.Enums;
 using HR.Infrastructure.Persistence;
+using HR.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace HR.IntegrationTests.Common;
 
+/// <summary>Role names as seeded by <see cref="DataSeeder"/> (the app has no "ADMIN"/"EMPLOYER"/"CANDIDATE" roles).</summary>
+public static class TestRoles
+{
+    public const string SuperAdmin = "Super Admin";   // Level 0
+    public const string Employer = "Nhà tuyển dụng";  // Level 2
+    public const string Candidate = "Ứng viên";       // Level 5
+}
+
 public static class TestDatabaseHelper
 {
+    /// <summary>Company + site every test starts with; users need a site (FK) and sites need a company (FK).</summary>
+    public const int DefaultCompanyId = 1;
+    public const int DefaultSiteId = 1;
+
+    /// <summary>
+    /// Reference data that survives <see cref="ResetDatabaseAsync"/>: roles, permissions and their mapping
+    /// (seeded once per container by the app's DataSeeder), menus, settings and master data.
+    /// </summary>
+    private static readonly HashSet<Type> ReferenceEntities =
+    [
+        typeof(RoleLevel), typeof(Role), typeof(Permission), typeof(RolePermission), typeof(Menu),
+        typeof(SettingConfig), typeof(MasterDataCategory),
+    ];
+
+    /// <summary>
+    /// Makes sure the app's real roles/permissions exist, by running the app's own <see cref="DataSeeder"/>.
+    /// Program.cs already runs it at startup, but on a fresh database it currently crashes (SeedCompaniesAsync
+    /// needs the "Nhà tuyển dụng" role before SeedRolesAndPermissionsAsync creates it), leaving no roles at all.
+    /// We pre-create exactly the role levels/roles the seeder itself would create (same names and levels) and
+    /// re-run it, so permissions and role permissions still come from the app's single source of truth.
+    /// </summary>
+    public static async Task EnsureReferenceDataAsync(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        if (!await db.RoleLevels.AnyAsync())
+        {
+            db.RoleLevels.AddRange(
+                new RoleLevel { Level = 0, Name = "Super Admin" },
+                new RoleLevel { Level = 1, Name = "Admin quản lý chung" },
+                new RoleLevel { Level = 2, Name = "Quản lý doanh nghiệp" },
+                new RoleLevel { Level = 5, Name = "Ứng viên / Nhân viên" });
+            await db.SaveChangesAsync();
+        }
+
+        await EnsureRoleAsync(db, TestRoles.SuperAdmin, 0);
+        await EnsureRoleAsync(db, TestRoles.Employer, 2);
+        await EnsureRoleAsync(db, TestRoles.Candidate, 5);
+
+        await DataSeeder.SeedAsync(
+            db,
+            scope.ServiceProvider.GetRequiredService<IConfiguration>(),
+            scope.ServiceProvider.GetRequiredService<IHostEnvironment>());
+    }
+
+    private static async Task EnsureRoleAsync(ApplicationDbContext db, string name, int level)
+    {
+        if (await db.Roles.AnyAsync(r => r.Name == name)) return;
+
+        var roleLevel = await db.RoleLevels.FirstAsync(l => l.Level == level);
+        db.Roles.Add(new Role { Name = name, Level = level, RoleLevelId = roleLevel.Id, IsActive = true });
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Deletes all business data (everything except <see cref="ReferenceEntities"/>), including the demo data
+    /// DataSeeder creates, then re-creates the default company/site.
+    /// </summary>
     public static async Task ResetDatabaseAsync(ApplicationDbContext db)
     {
-        var sql = @"
-SET FOREIGN_KEY_CHECKS = 0;
-DELETE FROM candidate_follows;
-DELETE FROM job_view_logs;
-DELETE FROM saved_jobs;
-DELETE FROM applications;
-DELETE FROM candidate_cvs;
-DELETE FROM interviews;
-DELETE FROM interview_evaluations;
-DELETE FROM technical_tests;
-DELETE FROM job_assessment_templates;
-DELETE FROM job_offers;
-DELETE FROM jobs;
-DELETE FROM employers;
-DELETE FROM candidates;
-DELETE FROM user_roles;
-DELETE FROM user_permissions;
-DELETE FROM refresh_tokens;
-DELETE FROM users;
-DELETE FROM sites;
-DELETE FROM companies;
-DELETE FROM notifications;
-SET FOREIGN_KEY_CHECKS = 1;
-";
+        var tables = db.Model.GetEntityTypes()
+            .Where(e => !e.IsOwned() && !ReferenceEntities.Contains(e.ClrType))
+            .Select(e => e.GetTableName())
+            .Where(t => t != null)
+            .Distinct()
+            .Select(t => $"DELETE FROM `{t}`;");
+
+        var sql = "SET FOREIGN_KEY_CHECKS = 0;\n" + string.Join("\n", tables) + "\nSET FOREIGN_KEY_CHECKS = 1;";
         await db.Database.ExecuteSqlRawAsync(sql);
-    }
 
-    public static async Task EnsureCoreDataAsync(ApplicationDbContext db)
-    {
-        var roleLevel = await db.RoleLevels.FirstOrDefaultAsync();
-        if (roleLevel == null)
+        db.Companies.Add(new Company
         {
-            roleLevel = new HR.Domain.Entities.RoleLevel { Id = 1, Level = 1, Name = "Standard" };
-            db.RoleLevels.Add(roleLevel);
-            await db.SaveChangesAsync();
-        }
-
-        if (!await db.Roles.AnyAsync(r => r.Id == 1))
-        {
-            db.Roles.Add(new HR.Domain.Entities.Role { Id = 1, Name = "CANDIDATE", RoleLevelId = roleLevel.Id, Level = 1 });
-        }
-        if (!await db.Roles.AnyAsync(r => r.Id == 2))
-        {
-            db.Roles.Add(new HR.Domain.Entities.Role { Id = 2, Name = "EMPLOYER", RoleLevelId = roleLevel.Id, Level = 1 });
-        }
-        if (!await db.Roles.AnyAsync(r => r.Id == 3))
-        {
-            db.Roles.Add(new HR.Domain.Entities.Role { Id = 3, Name = "ADMIN", RoleLevelId = roleLevel.Id, Level = 1 });
-        }
+            Id = DefaultCompanyId,
+            Code = "HR",
+            Name = "HR Platform",
+            IsVerified = true,
+            VerificationStatus = CompanyVerificationStatus.VERIFIED,
+        });
         await db.SaveChangesAsync();
 
-        if (!await db.Companies.AnyAsync(c => c.Id == 1))
-        {
-            db.Companies.Add(new HR.Domain.Entities.Company { Id = 1, Code = "C1", Name = "Job Provider", IsVerified = true });
-            await db.SaveChangesAsync();
-        }
-
-        if (!await db.Sites.AnyAsync(s => s.Id == 1))
-        {
-            db.Sites.Add(new HR.Domain.Entities.Site { Id = 1, Code = "SITE1", Name = "Default Site", CompanyId = 1 });
-            await db.SaveChangesAsync();
-        }
+        db.Sites.Add(new Site { Id = DefaultSiteId, Code = "HQ", Name = "Default Site", CompanyId = DefaultCompanyId });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
     }
 
-    public static HR.Domain.Entities.User CreateTestUser(int id, string username, string email, int roleId = 1, int siteId = 1)
+    /// <summary>
+    /// Creates a user with one of the app's real roles, the way registration/seeding does:
+    /// users.role_id + a user_roles row + user_permissions synced from the role.
+    /// </summary>
+    public static async Task<User> CreateUserAsync(ApplicationDbContext db, int id, string email, string roleName)
     {
-        return new HR.Domain.Entities.User
+        var role = await db.Roles.FirstAsync(r => r.Name == roleName);
+        var user = new User
         {
             Id = id,
-            Username = username,
+            Username = email,
             Email = email,
             PhoneNumber = "0901234567",
-            PasswordHash = "hashed_pw",
-            RoleId = roleId,
-            SiteId = siteId,
-            Status = HR.Domain.Enums.UserStatus.ACTIVE,
-            AccountType = HR.Domain.Enums.AccountType.User,
-            IsActive = true
+            PasswordHash = "not-a-real-hash",
+            FullName = email.Split('@')[0],
+            RoleId = role.Id,
+            SiteId = DefaultSiteId,
+            Status = UserStatus.ACTIVE,
+            AccountType = AccountType.User,
+            IsActive = true,
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        db.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = role.Id });
+        await db.SaveChangesAsync();
+
+        await UserPermissionsHelper.SyncUserPermissionsAsync(db, user.Id);
+        return user;
+    }
+
+    /// <summary>Candidate user + profile. In this domain Candidate.Id == User.Id.</summary>
+    public static async Task<Candidate> CreateCandidateAsync(
+        ApplicationDbContext db,
+        int userId,
+        string fullName = "Test Candidate",
+        CandidateVisibilityStatus visibility = CandidateVisibilityStatus.PUBLIC)
+    {
+        await CreateUserAsync(db, userId, $"candidate{userId}@example.com", TestRoles.Candidate);
+        var candidate = new Candidate { Id = userId, FullName = fullName, VisibilityStatus = visibility };
+        db.Candidates.Add(candidate);
+        await db.SaveChangesAsync();
+        return candidate;
+    }
+
+    public static async Task<Company> CreateCompanyAsync(ApplicationDbContext db, int id, string name, bool verified = true)
+    {
+        var company = new Company
+        {
+            Id = id,
+            Code = $"C{id}",
+            Name = name,
+            IsVerified = verified,
+            VerificationStatus = verified ? CompanyVerificationStatus.VERIFIED : CompanyVerificationStatus.DRAFT,
+        };
+        db.Companies.Add(company);
+        await db.SaveChangesAsync();
+        return company;
+    }
+
+    /// <summary>Employer user ("Nhà tuyển dụng") linked to an existing company.</summary>
+    public static async Task<Employer> CreateEmployerAsync(ApplicationDbContext db, int userId, int employerId, int companyId)
+    {
+        await CreateUserAsync(db, userId, $"employer{userId}@example.com", TestRoles.Employer);
+        var employer = new Employer { Id = employerId, UserId = userId, CompanyId = companyId, Position = "HR" };
+        db.Employers.Add(employer);
+        await db.SaveChangesAsync();
+        return employer;
+    }
+
+    public static Job NewJob(int id, int companyId, int employerId, string title,
+        JobStatus status = JobStatus.PUBLISHED, DateTime? expiredAt = null)
+    {
+        return new Job
+        {
+            Id = id,
+            CompanyId = companyId,
+            EmployerId = employerId,
+            Title = title,
+            Description = "Sufficiently long description text that is required for integration testing.",
+            Requirements = "Sufficiently long requirements text that is required for integration testing.",
+            City = "Hà Nội",
+            Status = status,
+            ExpiredAt = expiredAt ?? DateTime.Today.AddDays(15),
+            CreatedAt = DateTime.Now,
+            UpdatedAt = DateTime.Now,
         };
     }
 }

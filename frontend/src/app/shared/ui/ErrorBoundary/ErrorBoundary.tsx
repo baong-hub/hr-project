@@ -125,7 +125,7 @@ export class ErrorBoundary extends Component<Props, State> {
                   alignItems: 'center',
                   gap: '8px',
                   padding: '10px 20px',
-                  backgroundColor: 'var(--color-brand-primary, #2563eb)',
+                  backgroundColor: 'var(--color-brand-primary)',
                   color: '#ffffff',
                   border: 'none',
                   borderRadius: '8px',

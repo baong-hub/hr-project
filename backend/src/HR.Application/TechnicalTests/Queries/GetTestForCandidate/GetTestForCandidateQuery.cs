@@ -32,7 +32,8 @@ public class GetTestForCandidateQueryHandler(
                 .ThenInclude(a => a.Candidate)
             .FirstOrDefaultAsync(t => t.Id == request.TestId, cancellationToken);
 
-        if (test == null)
+        // Đề thi chỉ hiển thị cho chính ứng viên được giao bài
+        if (test == null || (test.Application.CandidateId != currentUserService.UserId && !currentUserService.IsAdmin))
         {
             throw new NotFoundException("TEST_NOT_FOUND", "Không tìm thấy bài kiểm tra này.");
         }

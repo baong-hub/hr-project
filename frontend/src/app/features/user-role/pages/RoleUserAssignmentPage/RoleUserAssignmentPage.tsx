@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { userRoleService } from '../../../../core/services/user-role.service';
 import api from '../../../../core/services/api.service';
+import { normalizeText } from '../../../../core/services/meta.service';
 import { Button } from '../../../../shared/ui/Button/Button';
 import { Icon } from '../../../../shared/ui/Icon/Icon';
 import type { RoleDetail } from '../../../../core/models/user-role.model';
@@ -54,11 +55,11 @@ const RoleUserAssignmentPage: React.FC = () => {
   }, [roleId]);
 
   const filteredUsers = useMemo(() => {
-    if (!searchTerm) return users;
-    const lowerSearch = searchTerm.toLowerCase();
-    return users.filter(u => 
-      u.username.toLowerCase().includes(lowerSearch) || 
-      u.fullName?.toLowerCase().includes(lowerSearch)
+    // Không phân biệt hoa/thường, có/không dấu; bỏ khoảng trắng thừa
+    const term = normalizeText(searchTerm);
+    if (!term) return users;
+    return users.filter(u =>
+      [u.username, u.fullName, u.email].some(f => !!f && normalizeText(f).includes(term))
     );
   }, [users, searchTerm]);
 

@@ -5,6 +5,7 @@ using HR.Application.Common.Interfaces;
 using HR.Application.Common.Exceptions;
 using HR.Domain.Entities;
 using HR.Domain.Enums;
+using HR.Domain.Rules;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -109,7 +110,7 @@ public class ScheduleInterviewCommandHandler(
                 interview.InterviewType.ToString(),
                 interview.LocationOrLink,
                 interview.Notes,
-                cancellationToken);
+                CancellationToken.None); // chạy nền: không hủy theo request
         }
 
         var candidatePhone = app.Candidate?.User?.Phone ?? app.Candidate?.User?.PhoneNumber;
@@ -130,7 +131,7 @@ public class ScheduleInterviewCommandHandler(
             interview.Id,
             interview.ApplicationId,
             app.Job.Title,
-            app.Candidate.FullName,
+            app.Candidate?.FullName ?? "Ứng viên",
             candidateEmail,
             app.Job.Company.Name,
             interview.StartTime,
@@ -138,7 +139,8 @@ public class ScheduleInterviewCommandHandler(
             interview.InterviewType.ToString(),
             interview.LocationOrLink ?? string.Empty,
             interview.Notes,
-            interview.Status.ToString()
+            interview.Status.ToString(),
+            !string.IsNullOrWhiteSpace(employer.User?.FullName) ? employer.User!.FullName! : app.Job.Company.Name
         );
     }
 }
@@ -253,6 +255,13 @@ public class UpdateInterviewStatusCommandHandler(
         // Kiểm tra nếu ứng viên đang phản hồi
         if (interview.Application.CandidateId == userId)
         {
+            // Chỉ phản hồi được lời mời đang chờ: không "mở lại" buổi đã hủy / đã hoàn thành / đã từ chối
+            if (interview.Status != InterviewStatus.INTERVIEW_INVITATION
+                && !(interview.Status == InterviewStatus.INTERVIEW_SCHEDULED && statusUpper == "DECLINED"))
+            {
+                throw new BadRequestException("INTERVIEW_NOT_PENDING", "Lịch phỏng vấn này không còn ở trạng thái chờ phản hồi.");
+            }
+
             if (statusUpper == "ACCEPTED" || statusUpper == "INTERVIEW_SCHEDULED")
             {
                 interview.Status = InterviewStatus.INTERVIEW_SCHEDULED;
@@ -276,7 +285,7 @@ public class UpdateInterviewStatusCommandHandler(
             var employer = await context.Employers
                 .FirstOrDefaultAsync(e => e.UserId == userId, cancellationToken);
 
-            if (!currentUserService.IsSuperAdmin && (employer == null || interview.Application.Job.CompanyId != employer.CompanyId))
+            if (!currentUserService.IsAdmin && (employer == null || interview.Application.Job.CompanyId != employer.CompanyId))
             {
                 throw new ForbiddenException("INTERVIEW_FORBIDDEN", "Bạn không được phép thao tác trên lịch hẹn này.");
             }
@@ -293,7 +302,7 @@ public class UpdateInterviewStatusCommandHandler(
             {
                 interview.Status = InterviewStatus.INTERVIEW_SCHEDULED;
             }
-            else if (Enum.TryParse<InterviewStatus>(statusUpper, true, out var parsedStatus))
+            else if (Enum.TryParse<InterviewStatus>(statusUpper, true, out var parsedStatus) && Enum.IsDefined(parsedStatus))
             {
                 interview.Status = parsedStatus;
             }
@@ -395,7 +404,8 @@ public class SubmitInterviewEvaluationCommandHandler(
         var candidateName = interview.Application.Candidate.FullName;
 
         // Auto-update application status based on evaluation result
-        if (resultEnum == EvaluationResult.PASS)
+        // Chỉ tự chuyển khi hợp lệ: đánh giá muộn không được đảo HIRED -> REJECTED hay mở lại hồ sơ đã rút
+        if (resultEnum == EvaluationResult.PASS && ApplicationStatusRules.CanTransition(interview.Application.Status, ApplicationStatus.OFFER))
         {
             interview.Application.Status = ApplicationStatus.OFFER;
             interview.Application.UpdatedAt = DateTime.Now;
@@ -420,10 +430,10 @@ public class SubmitInterviewEvaluationCommandHandler(
                     companyName,
                     "OFFER",
                     "Chúc mừng bạn đã vượt qua vòng phỏng vấn xuất sắc!",
-                    cancellationToken);
+                    CancellationToken.None); // chạy nền: không hủy theo request
             }
         }
-        else if (resultEnum == EvaluationResult.FAIL)
+        else if (resultEnum == EvaluationResult.FAIL && ApplicationStatusRules.CanTransition(interview.Application.Status, ApplicationStatus.REJECTED))
         {
             interview.Application.Status = ApplicationStatus.REJECTED;
             interview.Application.UpdatedAt = DateTime.Now;
@@ -448,7 +458,7 @@ public class SubmitInterviewEvaluationCommandHandler(
                     companyName,
                     "REJECTED",
                     "Cảm ơn bạn đã dành thời gian tham gia phỏng vấn.",
-                    cancellationToken);
+                    CancellationToken.None); // chạy nền: không hủy theo request
             }
         }
         else if (resultEnum == EvaluationResult.NEXT_ROUND)

@@ -1,11 +1,13 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Models;
 using HR.Domain.Entities;
 using HR.Domain.Enums;
 using HR.Infrastructure.Persistence;
+using HR.Infrastructure.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -383,7 +385,7 @@ public class MessagesController(
                 .ThenInclude(c => c.User)
             .FirstOrDefaultAsync(a => a.Id == applicationId && a.DeletedAt == null);
 
-        if (app == null)
+        if (app == null || !await context.CanAccessCandidateRecordAsync(currentUserService, app.CandidateId, app.Job.CompanyId, HttpContext.RequestAborted))
         {
             return NotFound(ApiResponse<object>.Fail("APPLICATION_NOT_FOUND", "Hồ sơ ứng tuyển không tồn tại."));
         }
@@ -449,7 +451,8 @@ public class MessagesController(
         if (dto.ConversationId.HasValue && dto.ConversationId.Value > 0)
         {
             convo = await context.Conversations
-                .FirstOrDefaultAsync(c => c.Id == dto.ConversationId.Value && c.DeletedAt == null);
+                .FirstOrDefaultAsync(c => c.Id == dto.ConversationId.Value && c.DeletedAt == null
+                                          && (c.CandidateUserId == userId || c.EmployerUserId == userId));
         }
         else if (dto.ApplicationId.HasValue && dto.ApplicationId.Value > 0)
         {
@@ -458,7 +461,7 @@ public class MessagesController(
                 .Include(a => a.Candidate)
                 .FirstOrDefaultAsync(a => a.Id == dto.ApplicationId.Value);
 
-            if (app != null)
+            if (app != null && await context.CanAccessCandidateRecordAsync(currentUserService, app.CandidateId, app.Job.CompanyId, HttpContext.RequestAborted))
             {
                 var employer = await context.Employers
                     .FirstOrDefaultAsync(e => e.CompanyId == app.Job.CompanyId && e.DeletedAt == null);
@@ -606,6 +609,7 @@ public class MessagesController(
     /// Đánh giá hồ sơ Phù hợp (Shortlist) và Kích hoạt Chat đồng thời gửi Email cho Ứng viên
     /// </summary>
     [HttpPost("shortlist-and-chat")]
+    [RequirePermission("job:manage")]
     public async Task<IActionResult> ShortlistAndChat([FromBody] ShortlistAndChatDto dto)
     {
         var userId = currentUserService.UserId;
@@ -617,7 +621,9 @@ public class MessagesController(
                 .ThenInclude(c => c.User)
             .FirstOrDefaultAsync(a => a.Id == dto.ApplicationId && a.DeletedAt == null);
 
-        if (app == null)
+        // Chỉ nhà tuyển dụng của công ty đăng tin (hoặc Admin) được đánh giá hồ sơ — ứng viên không tự shortlist
+        if (app == null || app.CandidateId == userId
+            || !await context.CanAccessCandidateRecordAsync(currentUserService, app.CandidateId, app.Job.CompanyId, HttpContext.RequestAborted))
         {
             return NotFound(ApiResponse<object>.Fail("APPLICATION_NOT_FOUND", "Hồ sơ ứng tuyển không tồn tại."));
         }
@@ -760,6 +766,7 @@ public class MessagesController(
     /// Lấy hoặc tạo phòng hội thoại chat trực tiếp giữa Nhà tuyển dụng và Ứng viên (Săn ứng viên chủ động)
     /// </summary>
     [HttpPost("get-or-create-direct")]
+    [RequirePermission("cv:search", "job:manage")]
     public async Task<IActionResult> GetOrCreateDirectConversation([FromBody] DirectChatRequestDto dto)
     {
         var employerUserId = currentUserService.UserId;

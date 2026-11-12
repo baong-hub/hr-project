@@ -24,4 +24,7 @@ export const applicationsService = {
 
   evaluateAi: (id: number): Promise<AxiosResponse<ApiResponse<ApplicationDto>>> => 
     api.post(`/applications/${id}/evaluate-ai`),
+  // Ứng viên rút hồ sơ của chính mình (hủy lịch phỏng vấn / thư mời còn hiệu lực)
+  withdraw: (id: number, reason?: string): Promise<AxiosResponse<ApiResponse<boolean>>> =>
+    api.post(`/applications/${id}/withdraw`, { reason }),
 };

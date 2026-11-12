@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { Sparkles, SlidersHorizontal, Inbox } from 'lucide-react';
 import { jobsService } from '../../../core/services/jobs.service';
@@ -6,7 +6,14 @@ import { applicationsService } from '../../../core/services/applications.service
 import { cvsService } from '../../../core/services/cvs.service';
 import { savedJobService } from '../../../core/services/saved-job.service';
 import { authService } from '../../../core/services/auth.service';
-import { metaService, type ProvinceItem, type IndustryItem } from '../../../core/services/meta.service';
+import {
+  metaService,
+  matchProvince,
+  matchIndustry,
+  canonicalIndustryCode,
+  type ProvinceItem,
+  type IndustryItem,
+} from '../../../core/services/meta.service';
 import { aiService, type JobRecommendationResult } from '../../../core/services/ai.service';
 import { toast } from '../../../core/services/toast.service';
 import type { JobDto } from '../../../core/models/job.model';
@@ -95,29 +102,44 @@ export const JobListPage: React.FC = () => {
   }, []);
 
   // Fetch Jobs & Facets
+  // Đánh số request: đổi bộ lọc nhanh thì response cũ về sau không được đè kết quả mới
+  const fetchSeqRef = useRef(0);
   const fetchJobs = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
+      // Tham số lọc dùng chung cho danh sách & facet
+      const filterParams: Record<string, any> = {};
+      const kw = activeFilters.search?.trim();
+      if (kw) filterParams.search = kw;
+      if (activeFilters.province) filterParams.provinces = activeFilters.province;
+      if (activeFilters.industry) filterParams.categories = activeFilters.industry;
+      if (activeFilters.salary) {
+        // Link cũ dạng ?salaryFrom=10000000 là số tiền, không phải mã khoảng lương
+        if (/^\d+$/.test(activeFilters.salary)) filterParams.salaryFrom = activeFilters.salary;
+        else filterParams.salary = activeFilters.salary;
+      }
+      if (activeFilters.level) filterParams.experienceLevel = activeFilters.level;
+      if (activeFilters.type) filterParams.employmentType = activeFilters.type;
+      if (activeFilters.mode) filterParams.workMode = activeFilters.mode;
+      // Gửi chuỗi 'posted' (backend hiểu cả 7, 7d, 24h...); Number('24h') = NaN từng làm API trả 400
+      if (activeFilters.posted) filterParams.posted = activeFilters.posted;
+
       const params: Record<string, any> = {
+        ...filterParams,
         page: currentPage,
         pageSize: 15,
         sort: activeFilters.sort || 'newest',
+        // Bảng tin công khai: NTD/Admin đăng nhập cũng thấy đúng tin đang tuyển, không phải tin của công ty mình
+        view: 'public',
       };
-
-      if (activeFilters.search) params.search = activeFilters.search;
-      if (activeFilters.province) params.provinces = activeFilters.province;
-      if (activeFilters.industry) params.categories = activeFilters.industry;
-      if (activeFilters.salary) params.salary = activeFilters.salary;
-      if (activeFilters.level) params.experienceLevel = activeFilters.level;
-      if (activeFilters.type) params.employmentType = activeFilters.type;
-      if (activeFilters.mode) params.workMode = activeFilters.mode;
-      if (activeFilters.posted) params.postedWithinDays = Number(activeFilters.posted);
 
       const [jobsRes, facetsRes] = await Promise.all([
         jobsService.getJobs(params),
-        metaService.getJobFacets(params).catch(() => null),
+        metaService.getJobFacets(filterParams).catch(() => null),
       ]);
+      if (seq !== fetchSeqRef.current) return;
 
       if (jobsRes.data?.success) {
         const pagedData = jobsRes.data.data;
@@ -128,8 +150,8 @@ export const JobListPage: React.FC = () => {
 
         if (items.length > 0) {
           // If previous active job still exists in items, preserve it
-          const matched = items.find((j: JobDto) => j.id === activeJob?.id);
-          setActiveJob(matched || items[0]);
+          // (đọc qua functional update: không đưa activeJob vào deps, tránh refetch mỗi lần click thẻ)
+          setActiveJob((prev) => items.find((j: JobDto) => j.id === prev?.id) || items[0]);
         } else {
           setActiveJob(null);
         }
@@ -142,11 +164,11 @@ export const JobListPage: React.FC = () => {
       }
     } catch (err) {
       console.error(err);
-      setError('Lỗi kết nối máy chủ. Vui lòng thử lại sau.');
+      if (seq === fetchSeqRef.current) setError('Lỗi kết nối máy chủ. Vui lòng thử lại sau.');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
-  }, [currentPage, activeFilters, activeJob?.id]);
+  }, [currentPage, activeFilters]);
 
   useEffect(() => {
     fetchJobs();
@@ -200,28 +222,26 @@ export const JobListPage: React.FC = () => {
   }, [isCandidate]);
 
   // Filter Management
+  // Tên tham số URL chuẩn + các alias cũ: đổi/xóa một bộ lọc phải xóa cả alias, nếu không chip không xóa được
+  const FILTER_URL_KEYS: Record<keyof ActiveFiltersState, { key: string; aliases: string[] }> = {
+    search: { key: 'q', aliases: ['keyword', 'search'] },
+    province: { key: 'province', aliases: ['provinces', 'location', 'city'] },
+    industry: { key: 'industry', aliases: ['industries', 'category'] },
+    salary: { key: 'salary', aliases: ['salaryFrom'] },
+    level: { key: 'level', aliases: ['experienceLevel'] },
+    type: { key: 'type', aliases: ['employmentType'] },
+    mode: { key: 'mode', aliases: ['workMode'] },
+    posted: { key: 'posted', aliases: ['postedWithinDays'] },
+    sort: { key: 'sort', aliases: [] },
+  };
+
   const handleFilterChange = (key: keyof ActiveFiltersState, value: string) => {
     const next = new URLSearchParams(searchParams);
-    if (value) {
-      next.set(key, value);
-    } else {
-      next.delete(key);
-    }
-    // Clean up legacy aliases
-    if (key === 'province') {
-      next.delete('location');
-      next.delete('city');
-      next.delete('provinces');
-    }
-    if (key === 'industry') {
-      next.delete('category');
-      next.delete('industries');
-    }
-    if (key === 'search') {
-      next.delete('keyword');
-      next.delete('q');
-      if (value) next.set('q', value);
-    }
+    const { key: urlKey, aliases } = FILTER_URL_KEYS[key];
+    aliases.forEach((a) => next.delete(a));
+    const clean = value.trim();
+    if (clean) next.set(urlKey, clean);
+    else next.delete(urlKey);
     next.set('page', '1');
     setSearchParams(next);
   };
@@ -357,24 +377,28 @@ export const JobListPage: React.FC = () => {
   };
 
   // Resolve active filter label names
+  // Tên hiển thị cho chip; giá trị có thể là danh sách 'a,b' (SearchBar chọn nhiều)
   const activeProvinceName = useMemo(() => {
     if (!activeFilters.province) return undefined;
-    const found = provinces.find(
-      (p) =>
-        p.code.toLowerCase() === activeFilters.province!.toLowerCase() ||
-        p.name.toLowerCase() === activeFilters.province!.toLowerCase()
-    );
-    return found?.name;
+    return activeFilters.province
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .map((v) => matchProvince(v, provinces)?.name || v)
+      .join(', ');
   }, [provinces, activeFilters.province]);
 
   const activeIndustryName = useMemo(() => {
     if (!activeFilters.industry) return undefined;
-    const found = industries.find(
-      (i) =>
-        i.code.toLowerCase() === activeFilters.industry!.toLowerCase() ||
-        i.name.toLowerCase() === activeFilters.industry!.toLowerCase()
-    );
-    return found?.name;
+    return activeFilters.industry
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .map((v) => {
+        const code = canonicalIndustryCode(v);
+        return industries.find((i) => i.code === code)?.name || matchIndustry(v, industries)?.name || v;
+      })
+      .join(', ');
   }, [industries, activeFilters.industry]);
 
   const activeFilterCount = Object.entries(activeFilters).filter(

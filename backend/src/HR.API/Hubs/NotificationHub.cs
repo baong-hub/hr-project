@@ -10,6 +10,10 @@ public class NotificationHub : Hub
 {
     public async Task JoinUserGroup(int userId)
     {
+        // Chỉ được nghe thông báo của chính mình (OnConnectedAsync đã tự join theo claim)
+        var claim = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (claim != userId.ToString()) throw new HubException("Forbidden");
+
         await Groups.AddToGroupAsync(Context.ConnectionId, $"User_{userId}");
     }
 

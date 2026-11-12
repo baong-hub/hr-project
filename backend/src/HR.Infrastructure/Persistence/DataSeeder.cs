@@ -12,10 +12,12 @@ public static class DataSeeder
         Microsoft.Extensions.Hosting.IHostEnvironment? environment = null)
     {
         await context.Database.MigrateAsync();
-        await SeedCompaniesAsync(context);
-        await SeedSitesAsync(context);
+        var isProduction = environment != null && string.Equals(environment.EnvironmentName, "Production", StringComparison.OrdinalIgnoreCase);
+        // Vai trò / quyền phải có TRƯỚC: SeedCompaniesAsync tạo tài khoản recruiter cần role "Nhà tuyển dụng"
         await SeedRoleLevelsAsync(context);
         await SeedRolesAndPermissionsAsync(context);
+        await SeedCompaniesAsync(context, isProduction);
+        await SeedSitesAsync(context);
         await SeedAdminUserAsync(context, configuration, environment);
         await SeedSettingConfigsAsync(context);
         await SeedJobsAsync(context);
@@ -26,7 +28,7 @@ public static class DataSeeder
         await context.SaveChangesAsync();
     }
 
-    private static async Task SeedCompaniesAsync(ApplicationDbContext context)
+    private static async Task SeedCompaniesAsync(ApplicationDbContext context, bool isProduction)
     {
         var defaultCompanies = new List<Company>
         {
@@ -344,9 +346,36 @@ public static class DataSeeder
         }
         await context.SaveChangesAsync();
 
-        // Ensure all companies are VERIFIED
+        // Automatic repair for any corrupted question mark (?) strings in Company names, industries, and descriptions
+        var allDbCompanies = await context.Companies.ToListAsync();
+        foreach (var c in allDbCompanies)
+        {
+            var matchComp = defaultCompanies.FirstOrDefault(dc => dc.Code == c.Code);
+            if (c.Name.Contains("?") || (matchComp != null && c.Name != matchComp.Name))
+            {
+                c.Name = matchComp != null ? matchComp.Name : FixGarbledText(c.Name, c.Code);
+            }
+            if (c.Industry.Contains("?") || (matchComp != null && c.Industry != matchComp.Industry))
+            {
+                c.Industry = matchComp != null ? matchComp.Industry : FixGarbledIndustry(c.Industry, c.IndustryCode ?? "");
+            }
+            if (matchComp != null)
+            {
+                if (c.Description == null || c.Description.Contains("?")) c.Description = matchComp.Description;
+                if (c.Address == null || c.Address.Contains("?")) c.Address = matchComp.Address;
+                if (c.AddressList == null || c.AddressList.Contains("?")) c.AddressList = matchComp.AddressList;
+                // URL có "?" là query string hợp lệ (cache-buster...), chỉ điền khi trống
+                if (string.IsNullOrEmpty(c.LogoUrl)) c.LogoUrl = matchComp.LogoUrl;
+                if (string.IsNullOrEmpty(c.BannerUrl)) c.BannerUrl = matchComp.BannerUrl;
+                if (string.IsNullOrEmpty(c.Benefits) || c.Benefits.Contains("?")) c.Benefits = matchComp.Benefits;
+            }
+        }
+        await context.SaveChangesAsync();
+
+        // Ensure seeded companies are VERIFIED (chỉ công ty mẫu: công ty do nhà tuyển dụng đăng ký phải qua kiểm duyệt)
+        var seededCodes = defaultCompanies.Select(dc => dc.Code).ToList();
         var unverifiedCompanies = await context.Companies
-            .Where(c => c.VerificationStatus == CompanyVerificationStatus.DRAFT)
+            .Where(c => c.VerificationStatus == CompanyVerificationStatus.DRAFT && seededCodes.Contains(c.Code))
             .ToListAsync();
         if (unverifiedCompanies.Any())
         {
@@ -374,14 +403,15 @@ public static class DataSeeder
             var hasEmployer = await context.Employers.AnyAsync(e => e.CompanyId == company.Id);
             if (!hasEmployer)
             {
-                var empUsername = $"recruiter_{company.Code.ToLower()}";
-                var empUser = await context.Users.FirstOrDefaultAsync(u => u.Username == empUsername);
+                var empUsername = $"recruiter_{company.Code.ToLower()}_{company.Id}";
+                var empUser = await context.Users.FirstOrDefaultAsync(u => u.Username == empUsername || u.Email == $"{empUsername}@hr.local");
                 if (empUser == null)
                 {
                     empUser = new User
                     {
                         Username = empUsername,
-                        PasswordHash = BCrypt.Net.BCrypt.HashPassword("Recruiter@123"),
+                        // Production: mật khẩu ngẫu nhiên (không ai đăng nhập được bằng mật khẩu mặc định công khai trong source)
+                        PasswordHash = BCrypt.Net.BCrypt.HashPassword(isProduction ? Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N") : "Recruiter@123"),
                         FullName = $"Đại diện Tuyển dụng - {company.Name}",
                         Email = $"{empUsername}@hr.local",
                         SiteId = site.Id,
@@ -397,14 +427,18 @@ public static class DataSeeder
                     await context.SaveChangesAsync();
                 }
 
-                context.Employers.Add(new Employer
+                var isAlreadyEmployer = await context.Employers.AnyAsync(e => e.UserId == empUser.Id);
+                if (!isAlreadyEmployer)
                 {
-                    UserId = empUser.Id,
-                    CompanyId = company.Id,
-                    Position = "Trưởng phòng Tuyển dụng",
-                    RoleInCompany = RoleInCompany.RECRUITER
-                });
-                await context.SaveChangesAsync();
+                    context.Employers.Add(new Employer
+                    {
+                        UserId = empUser.Id,
+                        CompanyId = company.Id,
+                        Position = "Trưởng phòng Tuyển dụng",
+                        RoleInCompany = RoleInCompany.OWNER // tài khoản đại diện duy nhất của công ty mẫu
+                    });
+                    await context.SaveChangesAsync();
+                }
             }
         }
     }
@@ -790,6 +824,7 @@ public static class DataSeeder
             "offer:manage",
             "interviews:view", "interviews:create", "interviews:update", "interviews:delete",
             "companies:view", "companies:update",
+            "reports:view",
             "messages:view", "messages:send",
             "notifications:view"
         };
@@ -912,7 +947,20 @@ public static class DataSeeder
             new() { ConfigKey = "smtp.password", ConfigValue = "***REDACTED_APP_PASSWORD***", Group = "SMTP", Description = "Mật khẩu ứng dụng Gmail (Google App Password 16 ký tự)" },
             new() { ConfigKey = "smtp.enable_ssl", ConfigValue = "true", Group = "SMTP", Description = "Bật mã hóa bảo mật SSL/TLS (Bắt buộc cho Gmail)" },
             new() { ConfigKey = "smtp.from_email", ConfigValue = "baong@seryn.vn", Group = "SMTP", Description = "Email người gửi hiển thị (để trống sẽ dùng smtp.username)" },
-            new() { ConfigKey = "smtp.from_name", ConfigValue = "Công ty TNHH HaMo Group - Phòng Tuyển Dụng", Group = "SMTP", Description = "Tên hiển thị người gửi khi ứng viên nhận thư" }
+            new() { ConfigKey = "smtp.from_name", ConfigValue = "Công ty TNHH HaMo Group - Phòng Tuyển Dụng", Group = "SMTP", Description = "Tên hiển thị người gửi khi ứng viên nhận thư" },
+
+            // Tích hợp: để trống = dùng giá trị trong file cấu hình (.env/appsettings); nhập trên phần mềm thì được ưu tiên
+            new() { ConfigKey = "ai.gemini_api_key", ConfigValue = "", Group = "AI", Description = "Gemini API Key (lấy tại aistudio.google.com/apikey)" },
+            new() { ConfigKey = "ai.gemini_model", ConfigValue = "", Group = "AI", Description = "Model AI chính (vd: gemini-3.6-flash)" },
+            new() { ConfigKey = "ai.gemini_fallback_model", ConfigValue = "", Group = "AI", Description = "Model dự phòng khi model chính quá tải (vd: gemini-flash-lite-latest)" },
+            new() { ConfigKey = "zalo.enabled", ConfigValue = "", Group = "Zalo ZNS", Description = "Bật gửi thông báo Zalo ZNS" },
+            new() { ConfigKey = "zalo.simulation_mode", ConfigValue = "", Group = "Zalo ZNS", Description = "Chế độ giả lập (không gửi tin thật)" },
+            new() { ConfigKey = "zalo.app_id", ConfigValue = "", Group = "Zalo ZNS", Description = "Zalo App ID" },
+            new() { ConfigKey = "zalo.oa_id", ConfigValue = "", Group = "Zalo ZNS", Description = "Zalo Official Account ID" },
+            new() { ConfigKey = "zalo.access_token", ConfigValue = "", Group = "Zalo ZNS", Description = "Zalo OA Access Token" },
+            new() { ConfigKey = "zalo.template_interview_invite", ConfigValue = "", Group = "Zalo ZNS", Description = "Mã template ZNS mời phỏng vấn" },
+            new() { ConfigKey = "zalo.template_offer_issued", ConfigValue = "", Group = "Zalo ZNS", Description = "Mã template ZNS thư mời nhận việc" },
+            new() { ConfigKey = "payment.webhook_secret", ConfigValue = "", Group = "Thanh toán", Description = "Webhook Secret của cổng thanh toán (xác thực giao dịch)" }
         };
 
         foreach (var c in configs)
@@ -927,11 +975,16 @@ public static class DataSeeder
 
     private static async Task SeedJobsAsync(ApplicationDbContext context)
     {
-        var companyDict = await context.Companies.ToDictionaryAsync(c => c.Code);
-        var employerDict = await context.Employers
-            .Include(e => e.Company)
-            .Where(e => e.Company != null)
-            .ToDictionaryAsync(e => e.Company!.Code);
+        // Dữ liệu cũ có thể có nhiều công ty trùng mã (seed SQL + seed EF): lấy bản ghi Id nhỏ nhất, không để ToDictionary nổ
+        var companyDict = (await context.Companies.ToListAsync())
+            .GroupBy(c => c.Code)
+            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.Id).First());
+        var employerDict = (await context.Employers
+                .Include(e => e.Company)
+                .Where(e => e.Company != null)
+                .ToListAsync())
+            .GroupBy(e => e.Company!.Code)
+            .ToDictionary(g => g.Key, g => g.OrderBy(e => e.CompanyId).ThenBy(e => e.Id).First());
 
         var defaultEmployer = await context.Employers.FirstOrDefaultAsync();
         if (defaultEmployer == null) return;
@@ -967,9 +1020,9 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng (85% - 100% lương)",
                 Openings = 5,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(60),
+                ExpiredAt = DateTime.Now.AddDays(60),
                 IsFeatured = true,
-                FeaturedUntil = DateTime.UtcNow.AddDays(45),
+                FeaturedUntil = DateTime.Now.AddDays(45),
                 PriorityOrder = 1
             },
             new Job
@@ -997,9 +1050,9 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 2,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(75),
+                ExpiredAt = DateTime.Now.AddDays(75),
                 IsFeatured = true,
-                FeaturedUntil = DateTime.UtcNow.AddDays(60),
+                FeaturedUntil = DateTime.Now.AddDays(60),
                 PriorityOrder = 2
             },
             new Job
@@ -1027,9 +1080,9 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 4,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(45),
+                ExpiredAt = DateTime.Now.AddDays(45),
                 IsUrgent = true,
-                UrgentUntil = DateTime.UtcNow.AddDays(30)
+                UrgentUntil = DateTime.Now.AddDays(30)
             },
             new Job
             {
@@ -1056,9 +1109,9 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 3,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(90),
+                ExpiredAt = DateTime.Now.AddDays(90),
                 IsFeatured = true,
-                FeaturedUntil = DateTime.UtcNow.AddDays(60)
+                FeaturedUntil = DateTime.Now.AddDays(60)
             },
             new Job
             {
@@ -1085,7 +1138,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 2,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(60)
+                ExpiredAt = DateTime.Now.AddDays(60)
             },
 
             // 2. KINH DOANH / SALES
@@ -1114,9 +1167,9 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 2,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(45),
+                ExpiredAt = DateTime.Now.AddDays(45),
                 IsFeatured = true,
-                FeaturedUntil = DateTime.UtcNow.AddDays(30)
+                FeaturedUntil = DateTime.Now.AddDays(30)
             },
             new Job
             {
@@ -1143,7 +1196,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 10,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(60)
+                ExpiredAt = DateTime.Now.AddDays(60)
             },
             new Job
             {
@@ -1170,7 +1223,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 2,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(45)
+                ExpiredAt = DateTime.Now.AddDays(45)
             },
 
             // 3. MARKETING / TRUYỀN THÔNG
@@ -1199,9 +1252,9 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 1,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(45),
+                ExpiredAt = DateTime.Now.AddDays(45),
                 IsFeatured = true,
-                FeaturedUntil = DateTime.UtcNow.AddDays(30)
+                FeaturedUntil = DateTime.Now.AddDays(30)
             },
             new Job
             {
@@ -1228,7 +1281,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 1,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(60)
+                ExpiredAt = DateTime.Now.AddDays(60)
             },
 
             // 4. TÀI CHÍNH / NGÂN HÀNG / KẾ TOÁN
@@ -1257,7 +1310,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 2,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(45)
+                ExpiredAt = DateTime.Now.AddDays(45)
             },
             new Job
             {
@@ -1284,7 +1337,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 1,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(60)
+                ExpiredAt = DateTime.Now.AddDays(60)
             },
 
             // 5. NHÂN SỰ / TUYỂN DỤNG
@@ -1313,7 +1366,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 3,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(45)
+                ExpiredAt = DateTime.Now.AddDays(45)
             },
             new Job
             {
@@ -1340,9 +1393,9 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 1,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(60),
+                ExpiredAt = DateTime.Now.AddDays(60),
                 IsFeatured = true,
-                FeaturedUntil = DateTime.UtcNow.AddDays(45)
+                FeaturedUntil = DateTime.Now.AddDays(45)
             },
 
             // 6. THIẾT KẾ / UI-UX
@@ -1371,7 +1424,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 2,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(45)
+                ExpiredAt = DateTime.Now.AddDays(45)
             },
 
             // 7. XÂY DỰNG / BẤT ĐỘNG SẢN
@@ -1400,7 +1453,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 5,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(60)
+                ExpiredAt = DateTime.Now.AddDays(60)
             },
 
             // 8. CHUỖI CUNG ỨNG / LOGISTICS
@@ -1429,7 +1482,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 1,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(60)
+                ExpiredAt = DateTime.Now.AddDays(60)
             },
 
             // 9. Y TẾ / DƯỢC PHẨM
@@ -1458,7 +1511,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 4,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(45)
+                ExpiredAt = DateTime.Now.AddDays(45)
             },
 
             // 10. GIÁO DỤC / ĐÀO TẠO
@@ -1487,7 +1540,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 1,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(60)
+                ExpiredAt = DateTime.Now.AddDays(60)
             },
 
             // 11. KHÁCH SẠN / DU LỊCH & F&B
@@ -1516,9 +1569,9 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 1,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(60),
+                ExpiredAt = DateTime.Now.AddDays(60),
                 IsFeatured = true,
-                FeaturedUntil = DateTime.UtcNow.AddDays(45)
+                FeaturedUntil = DateTime.Now.AddDays(45)
             },
 
             // 12. SẢN XUẤT / Ô TÔ / KỸ THUẬT
@@ -1547,9 +1600,9 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 3,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(60),
+                ExpiredAt = DateTime.Now.AddDays(60),
                 IsUrgent = true,
-                UrgentUntil = DateTime.UtcNow.AddDays(30)
+                UrgentUntil = DateTime.Now.AddDays(30)
             },
             new Job
             {
@@ -1576,7 +1629,7 @@ public static class DataSeeder
                 ProbationDuration = "2 tháng",
                 Openings = 2,
                 Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.UtcNow.AddDays(75)
+                ExpiredAt = DateTime.Now.AddDays(75)
             }
         };
 
@@ -1719,7 +1772,7 @@ public static class DataSeeder
                 ReadingTimeMinutes = 6,
                 ViewCount = 1420,
                 IsPublished = true,
-                PublishedAt = DateTime.UtcNow.AddDays(-15),
+                PublishedAt = DateTime.Now.AddDays(-15),
                 SeoTitle = "Bí quyết viết CV chuẩn ATS 2026 - Tăng 300% cơ hội gọi phỏng vấn",
                 SeoDescription = "Hướng dẫn chi tiết cách viết CV chuẩn ATS: bố cục, từ khoá, định dạng file giúp CV của bạn lọt mắt xanh nhà tuyển dụng và hệ thống lọc hồ sơ tự động.",
                 SeoKeywords = "viết cv, cv chuẩn ats, mẫu cv đẹp, kinh nghiệm xin việc 2026",
@@ -1749,7 +1802,7 @@ public static class DataSeeder
                 ReadingTimeMinutes = 8,
                 ViewCount = 2850,
                 IsPublished = true,
-                PublishedAt = DateTime.UtcNow.AddDays(-10),
+                PublishedAt = DateTime.Now.AddDays(-10),
                 SeoTitle = "10 câu hỏi phỏng vấn ReactJS hay gặp nhất và cách trả lời chuẩn",
                 SeoDescription = "Trọn bộ câu hỏi phỏng vấn ReactJS từ cơ bản đến nâng cao: Virtual DOM, useEffect, Custom Hooks, Redux Toolkit, SSR kèm giải thích trực quan.",
                 SeoKeywords = "phỏng vấn reactjs, câu hỏi phỏng vấn frontend, react interview questions",
@@ -1776,7 +1829,7 @@ public static class DataSeeder
                 ReadingTimeMinutes = 5,
                 ViewCount = 3120,
                 IsPublished = true,
-                PublishedAt = DateTime.UtcNow.AddDays(-5),
+                PublishedAt = DateTime.Now.AddDays(-5),
                 SeoTitle = "Quy định thời gian và mức lương thử việc 2026 - Người lao động cần biết",
                 SeoDescription = "Bộ luật Lao động quy định chi tiết về thời gian thử việc từng vị trí, mức lương tối thiểu 85% và quyền đơn phương chấm dứt thử việc không cần báo trước.",
                 SeoKeywords = "lương thử việc, thời gian thử việc, luật lao động thử việc, quyền lợi người lao động",
@@ -1799,5 +1852,49 @@ public static class DataSeeder
 
         context.Articles.AddRange(articles);
         await context.SaveChangesAsync();
+    }
+
+    private static string FixGarbledText(string text, string? code)
+    {
+        if (string.IsNullOrEmpty(code)) return text; // Không biết tên gốc: giữ nguyên, "?" có thể là ký tự hợp lệ của tên thật
+        return code.ToUpperInvariant() switch
+        {
+            "FPT" => "Tập đoàn FPT (FPT Corporation)",
+            "VIETTEL" => "Tập đoàn Công nghiệp - Viễn thông Quân đội (Viettel)",
+            "VNG" => "VNG Corporation (Công ty Cổ phần VNG)",
+            "TCB" => "Ngân hàng TMCP Kỹ thương Việt Nam (Techcombank)",
+            "MOMO" => "MoMo (M-Service Corporation)",
+            "SHOPEE" => "Shopee Vietnam (Công ty TNHH Shopee)",
+            "VINGROUP" => "Tập đoàn Vingroup (Vinhomes / VinFast / Vinpearl)",
+            "SUNGROUP" => "Tập đoàn Sun Group",
+            "UNILEVER" => "Unilever Vietnam",
+            "MASAN" => "Tập đoàn Masan (Masan Group)",
+            "GRAB" => "Grab Vietnam",
+            "VCB" => "Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)",
+            "SAMSUNG" => "Samsung Electronics Vietnam",
+            "DHG" => "Công ty Cổ phần Dược Hậu Giang (DHG Pharma)",
+            "FE" => "Tổ chức Giáo dục FPT (FPT Education)",
+            "HR" => "HỆ THỐNG TÌM VIỆC & TUYỂN DỤNG HR",
+            _ => text
+        };
+    }
+
+    private static string FixGarbledIndustry(string text, string? code)
+    {
+        if (string.IsNullOrEmpty(code)) return text;
+        return code.ToUpperInvariant() switch
+        {
+            "IT" => "Công nghệ thông tin",
+            "FINANCE" => "Tài chính - Ngân hàng",
+            "SALES" => "Thương mại & Bán lẻ",
+            "CONSTRUCTION" => "Bất động sản & Đa ngành",
+            "HOSPITALITY" => "Du lịch & Nghỉ dưỡng",
+            "MARKETING" => "Marketing & Tiêu dùng",
+            "LOGISTICS" => "Vận tải & Giao nhận",
+            "MANUFACTURING" => "Sản xuất & Điện tử",
+            "HEALTHCARE" => "Y tế & Dược phẩm",
+            "EDUCATION" => "Giáo dục & Đào tạo",
+            _ => text
+        };
     }
 }

@@ -12,6 +12,11 @@ public interface ICurrentUserService
     IEnumerable<int> AllowedSites { get; }
     int MinRoleLevel { get; }
     bool IsSuperAdmin { get; }
+    /// <summary>Super Admin, role Admin hoặc AccountType = Admin.</summary>
+    bool IsAdmin { get; }
+    /// <summary>IP và User-Agent của request hiện tại (ghi vào phiên đăng nhập).</summary>
+    string? ClientIp { get; }
+    string? UserAgent { get; }
     bool HasPermission(string code);
     DataScope GetDataScope(string permissionCode);
 }

@@ -1,36 +1,52 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { reportService } from '../../../core/services/report.service';
 import type { AdminSummary } from '../../../core/models/report.model';
 import { Users, Building, FileClock, ClipboardList, AlertCircle, RefreshCw, Calendar } from 'lucide-react';
 import styles from './AdminDashboardPage.module.scss';
+
+// Ngày theo giờ địa phương dạng yyyy-MM-dd (toISOString lệch ngày do UTC)
+const toDateInput = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export const AdminDashboardPage: React.FC = () => {
   const [summary, setSummary] = useState<AdminSummary | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [hasError, setHasError] = useState(false);
   const [filterRange, setFilterRange] = useState<'7' | '30' | 'month' | 'custom'>('30');
+  // Khoảng ngày tùy chọn (yyyy-MM-dd), mặc định 30 ngày gần nhất
+  const [customFrom, setCustomFrom] = useState(() => toDateInput(new Date(Date.now() - 30 * 86400000)));
+  const [customTo, setCustomTo] = useState(() => toDateInput(new Date()));
+  const customInvalid = !customFrom || !customTo || customFrom > customTo;
+  const requestIdRef = useRef(0);
 
   const fetchData = async () => {
+    if (filterRange === 'custom' && customInvalid) return;
+    // Bỏ qua phản hồi cũ khi đổi bộ lọc liên tục
+    const requestId = ++requestIdRef.current;
     setIsLoading(true);
     setHasError(false);
     try {
-      const res = await reportService.getAdminSummary({ range: filterRange });
+      const res = await reportService.getAdminSummary(
+        filterRange === 'custom' ? { from: customFrom, to: customTo } : { range: filterRange }
+      );
+      if (requestId !== requestIdRef.current) return;
       if (res.data?.success && res.data.data) {
         setSummary(res.data.data);
       } else {
         setHasError(true);
       }
     } catch (err) {
+      if (requestId !== requestIdRef.current) return;
       console.error('Error fetching admin summary data', err);
       setHasError(true);
     } finally {
-      setIsLoading(false);
+      if (requestId === requestIdRef.current) setIsLoading(false);
     }
   };
 
   useEffect(() => {
     fetchData();
-  }, [filterRange]);
+  }, [filterRange, customFrom, customTo]);
 
   if (isLoading && !summary) {
     return (
@@ -54,10 +70,13 @@ export const AdminDashboardPage: React.FC = () => {
   }
 
   // Dynamic calculations for SVG charts
-  const maxVal = Math.max(summary?.totalCandidates || 0, summary?.totalCompanies || 0, 1);
-  const candHeight = Math.max(8, Math.round(((summary?.totalCandidates || 0) / maxVal) * 120));
+  // Thang trục là bội số của 3 để 3 vạch lưới đều là số nguyên khác nhau (trước đây hiện '1, 1, 0, 0')
+  const rawMax = Math.max(summary?.totalCandidates || 0, summary?.totalCompanies || 0);
+  const maxVal = Math.max(3, Math.ceil(rawMax / 3) * 3);
+  // Cột cao theo cùng thang với lưới: 0 = y160, maxVal = y20 (140px)
+  const candHeight = Math.max(4, Math.round(((summary?.totalCandidates || 0) / maxVal) * 140));
   const candY = 160 - candHeight;
-  const compHeight = Math.max(8, Math.round(((summary?.totalCompanies || 0) / maxVal) * 120));
+  const compHeight = Math.max(4, Math.round(((summary?.totalCompanies || 0) / maxVal) * 140));
   const compY = 160 - compHeight;
 
   // Active jobs rate from DB
@@ -76,6 +95,7 @@ export const AdminDashboardPage: React.FC = () => {
           <h1>Dashboard Quản trị hệ thống</h1>
           <p className={styles.subtitle}>Giám sát chỉ số tăng trưởng và hoạt động toàn sàn</p>
         </div>
+        <div className={styles.filterArea}>
         <div className={styles.filterGroup}>
           <button 
             className={`${styles.filterBtn} ${filterRange === '7' ? styles.filterBtn_active : ''}`}
@@ -101,6 +121,17 @@ export const AdminDashboardPage: React.FC = () => {
           >
             <Calendar size={14} /> Tùy chọn
           </button>
+        </div>
+        {filterRange === 'custom' && (
+          <div className={styles.customRange}>
+            <input type="date" aria-label="Từ ngày" value={customFrom} max={customTo || undefined}
+              onChange={(e) => setCustomFrom(e.target.value)} />
+            <span>–</span>
+            <input type="date" aria-label="Đến ngày" value={customTo} min={customFrom || undefined}
+              onChange={(e) => setCustomTo(e.target.value)} />
+            {customInvalid && <span className={styles.customRangeError}>Khoảng ngày không hợp lệ</span>}
+          </div>
+        )}
         </div>
       </div>
 
@@ -176,13 +207,13 @@ export const AdminDashboardPage: React.FC = () => {
               <div className={styles.barChartContainer}>
                 <svg viewBox="0 0 400 200" width="100%" height="100%">
                   <line x1="40" y1="20" x2="380" y2="20" stroke="var(--color-border-default)" strokeWidth="1" />
-                  <line x1="40" y1="70" x2="380" y2="70" stroke="var(--color-border-default)" strokeWidth="1" />
-                  <line x1="40" y1="120" x2="380" y2="120" stroke="var(--color-border-default)" strokeWidth="1" />
+                  <line x1="40" y1="66.7" x2="380" y2="66.7" stroke="var(--color-border-default)" strokeWidth="1" />
+                  <line x1="40" y1="113.3" x2="380" y2="113.3" stroke="var(--color-border-default)" strokeWidth="1" />
                   <line x1="40" y1="160" x2="380" y2="160" stroke="var(--color-border-strong)" strokeWidth="1.5" />
 
                   <text x="10" y="25" fill="var(--color-text-muted)" fontSize="10">{maxVal}</text>
-                  <text x="10" y="75" fill="var(--color-text-muted)" fontSize="10">{Math.round(maxVal * 0.66)}</text>
-                  <text x="10" y="125" fill="var(--color-text-muted)" fontSize="10">{Math.round(maxVal * 0.33)}</text>
+                  <text x="10" y="71" fill="var(--color-text-muted)" fontSize="10">{(maxVal * 2) / 3}</text>
+                  <text x="10" y="117" fill="var(--color-text-muted)" fontSize="10">{maxVal / 3}</text>
                   <text x="10" y="165" fill="var(--color-text-muted)" fontSize="10">0</text>
 
                   <text x="80" y="180" fill="var(--color-text-secondary)" fontSize="10" fontWeight="bold">Ứng viên</text>
@@ -217,7 +248,7 @@ export const AdminDashboardPage: React.FC = () => {
 
             <div className={styles.chartCard}>
               <h3>Tỷ lệ tin tuyển dụng đang hoạt động</h3>
-              <p className={styles.chartSubtitle}>Tỷ lệ tin tuyển dụng trạng thái Đang mở (Published) trên tổng tin</p>
+              <p className={styles.chartSubtitle}>Tin đang mở (đã đăng, còn hạn) trên tổng số tin hiện có — số liệu tại thời điểm hiện tại</p>
               
               <div className={styles.pieContainer}>
                 <div className={styles.pieChart}>
@@ -244,7 +275,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                   <div className={styles.legendItem}>
                     <span className={`${styles.legendDot} ${styles.dotMuted}`} />
-                    <span>Đã đóng/Tạm dừng ({Math.max(0, (summary.totalJobs || 0) - (summary.activeJobs || 0))})</span>
+                    <span>Đã đóng/Hết hạn/Tạm dừng ({Math.max(0, (summary.totalJobsAllTime ?? summary.totalJobs ?? 0) - (summary.activeJobs || 0))})</span>
                   </div>
                 </div>
               </div>
@@ -265,8 +296,8 @@ export const AdminDashboardPage: React.FC = () => {
                 </thead>
                 <tbody>
                   <tr>
-                    <td className={styles.tableLabelCell}>Tin tuyển dụng hoạt động</td>
-                    <td>{summary.totalJobs} tin đăng</td>
+                    <td className={styles.tableLabelCell}>Tin tuyển dụng đăng mới trong kỳ</td>
+                    <td>{summary.totalJobs} tin đăng <span className={styles.tableMuted}>· đang mở hiện tại: {summary.activeJobs ?? 0}</span></td>
                     <td>
                       <span className={styles.badge_success}>
                         {summary.jobsTrendLabel || 'Ổn định'}

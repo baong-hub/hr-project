@@ -53,6 +53,7 @@ public class GetArticlesHandler : IRequestHandler<GetArticlesQuery, PagedResult<
             query = query.Where(a =>
                 a.Title.ToLower().Contains(search) ||
                 a.Summary.ToLower().Contains(search) ||
+                a.Category.ToLower().Contains(search) ||
                 (a.Tags != null && a.Tags.ToLower().Contains(search)));
         }
 

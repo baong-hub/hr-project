@@ -15,6 +15,8 @@ public class Interview : BaseEntity
     public string? LocationOrLink { get; set; }
     public string? Notes { get; set; }
     public InterviewStatus Status { get; set; } = InterviewStatus.INTERVIEW_INVITATION;
+    /// <summary>Thời điểm đã gửi email nhắc lịch (null = chưa nhắc). Tránh gửi trùng mỗi chu kỳ quét.</summary>
+    public DateTime? ReminderSentAt { get; set; }
 
     // Navigation
     public Application Application { get; set; } = null!;

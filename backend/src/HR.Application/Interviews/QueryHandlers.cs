@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Models;
 using HR.Application.Common.Exceptions;
@@ -66,13 +67,15 @@ public class GetInterviewsQueryHandler(
             query = query.Where(i => i.Status.ToString() == request.Status.ToUpper());
         }
 
-        // Search filter (job title or candidate name)
+        // Search filter (vị trí, ứng viên, người phỏng vấn, công ty)
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
             var search = request.Search.Trim().ToLower();
             query = query.Where(i =>
                 i.Application.Job.Title.ToLower().Contains(search) ||
-                i.Application.Candidate.FullName.ToLower().Contains(search));
+                i.Application.Candidate.FullName.ToLower().Contains(search) ||
+                (i.Interviewer.User.FullName != null && i.Interviewer.User.FullName.ToLower().Contains(search)) ||
+                i.Application.Job.Company.Name.ToLower().Contains(search));
         }
 
         // Sorting
@@ -105,7 +108,10 @@ public class GetInterviewsQueryHandler(
                 i.InterviewType.ToString(),
                 i.LocationOrLink ?? string.Empty,
                 i.Notes,
-                i.Status.ToString()
+                i.Status.ToString(),
+                i.Interviewer.User.FullName != null && i.Interviewer.User.FullName != ""
+                    ? i.Interviewer.User.FullName
+                    : i.Application.Job.Company.Name
             ))
             .ToListAsync(cancellationToken);
 
@@ -125,7 +131,7 @@ public class GetInterviewsQueryHandler(
 /// <summary>
 /// EP-02 Handler: GET /api/v1/interviews/{id} — Chi tiết lịch phỏng vấn
 /// </summary>
-public class GetInterviewByIdQueryHandler(IApplicationDbContext context)
+public class GetInterviewByIdQueryHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
     : IRequestHandler<GetInterviewByIdQuery, InterviewDto?>
 {
     public async Task<InterviewDto?> Handle(GetInterviewByIdQuery request, CancellationToken cancellationToken)
@@ -142,7 +148,9 @@ public class GetInterviewByIdQueryHandler(IApplicationDbContext context)
             .AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == request.Id, cancellationToken);
 
-        if (i == null) return null;
+        // Chỉ ứng viên của buổi phỏng vấn, NTD của công ty, hoặc Admin
+        if (i == null || !await context.CanAccessCandidateRecordAsync(currentUserService, i.Application.CandidateId, i.Application.Job.CompanyId, cancellationToken))
+            return null;
 
         return new InterviewDto(
             i.Id,
@@ -156,7 +164,8 @@ public class GetInterviewByIdQueryHandler(IApplicationDbContext context)
             i.InterviewType.ToString(),
             i.LocationOrLink ?? string.Empty,
             i.Notes,
-            i.Status.ToString()
+            i.Status.ToString(),
+            !string.IsNullOrWhiteSpace(i.Interviewer.User.FullName) ? i.Interviewer.User.FullName! : i.Application.Job.Company.Name
         );
     }
 }
@@ -164,11 +173,19 @@ public class GetInterviewByIdQueryHandler(IApplicationDbContext context)
 /// <summary>
 /// Handler: GET /api/v1/interviews/{id}/evaluations — Lấy danh sách đánh giá của buổi phỏng vấn
 /// </summary>
-public class GetInterviewEvaluationsQueryHandler(IApplicationDbContext context)
+public class GetInterviewEvaluationsQueryHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
     : IRequestHandler<GetInterviewEvaluationsQuery, List<InterviewEvaluationDto>>
 {
     public async Task<List<InterviewEvaluationDto>> Handle(GetInterviewEvaluationsQuery request, CancellationToken cancellationToken)
     {
+        // Đánh giá nội bộ của hội đồng: chỉ NTD của công ty tổ chức phỏng vấn (hoặc Admin)
+        var companyId = await context.Interviews
+            .Where(i => i.Id == request.InterviewId)
+            .Select(i => (int?)i.Application.Job.CompanyId)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (!await context.IsCompanyRecruiterAsync(currentUserService, companyId, cancellationToken))
+            return [];
+
         return await context.InterviewEvaluations
             .AsNoTracking()
             .Where(e => e.InterviewId == request.InterviewId)

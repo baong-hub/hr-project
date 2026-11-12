@@ -26,6 +26,8 @@ public class CompanySubscriptionStatusDto
     public int MaxJobs { get; set; }
     public int CurrentJobCount { get; set; }
     public int MaxCvViews { get; set; }
+    /// <summary>Số hồ sơ đã mở khóa trong tháng hiện tại.</summary>
+    public int CurrentCvViews { get; set; }
     public int MaxRecruiters { get; set; }
     public bool AiScreening { get; set; }
     public DateTime StartDate { get; set; }
@@ -49,7 +51,7 @@ public class CheckoutResultDto
     public string QrCodeUrl { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public DateTime ExpireAt { get; set; }
-    public string Signature { get; set; } = string.Empty;
+    public int Months { get; set; }
 }
 
 public class PaymentWebhookRequest

@@ -45,6 +45,8 @@ public interface IApplicationDbContext
     DbSet<ViolationReport> ViolationReports { get; }
     DbSet<RecruitmentCampaign> RecruitmentCampaigns { get; }
     DbSet<CompanySubscription> CompanySubscriptions { get; }
+    DbSet<CandidateContactUnlock> CandidateContactUnlocks { get; }
+    DbSet<ContactRequest> ContactRequests { get; }
     DbSet<CandidateEducation> CandidateEducations { get; }
     DbSet<CandidateExperience> CandidateExperiences { get; }
     DbSet<CandidateProject> CandidateProjects { get; }

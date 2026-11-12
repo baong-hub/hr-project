@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -8,73 +7,50 @@ using FluentAssertions;
 using HR.Application.Common.Models;
 using HR.Application.Reports.Dtos;
 using HR.Domain.Entities;
-using HR.Domain.Enums;
-using HR.Infrastructure.Persistence;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Testcontainers.MySql;
+using HR.IntegrationTests.Common;
 using Xunit;
-using HR.Application.Common.Interfaces;
-using NSubstitute;
 
 namespace HR.IntegrationTests.Reports;
 
-public class ReportsControllerIntegrationTests : IClassFixture<ReportsControllerIntegrationTests.MySqlFixture>
+[Collection(IntegrationTestCollection.Name)]
+public class ReportsControllerIntegrationTests : IAsyncLifetime
 {
-    private readonly MySqlFixture _fixture;
-    private readonly HttpClient _client;
+    private const int EmployerUserId = 1;
 
-    public ReportsControllerIntegrationTests(MySqlFixture fixture)
+    private readonly HrApiFactory _factory;
+    private HttpClient _client = null!;
+
+    public ReportsControllerIntegrationTests(HrApiFactory factory)
     {
-        _fixture = fixture;
-        _client = _fixture.CreateClient();
+        _factory = factory;
     }
+
+    public async Task InitializeAsync()
+    {
+        await _factory.ResetDatabaseAsync();
+        await _factory.WithDbAsync(async db =>
+        {
+            await TestDatabaseHelper.CreateCompanyAsync(db, 100, "Report Corp");
+            await TestDatabaseHelper.CreateEmployerAsync(db, EmployerUserId, employerId: 10, companyId: 100);
+            db.Jobs.Add(TestDatabaseHelper.NewJob(1, companyId: 100, employerId: 10, "Integration Job", expiredAt: DateTime.Today.AddDays(30)));
+            await db.SaveChangesAsync();
+        });
+        _client = await _factory.CreateClientForUserAsync(EmployerUserId);
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
     public async Task GetEmployerSummary_WithoutDateRange_ShouldReturnDefault30DaysData()
     {
         // Arrange
-        using (var scope = _fixture.Services.CreateScope())
+        await _factory.WithDbAsync(async db =>
         {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-
-            db.JobViewLogs.RemoveRange(db.JobViewLogs);
-            db.Applications.RemoveRange(db.Applications);
-            db.Jobs.RemoveRange(db.Jobs);
-            db.Employers.RemoveRange(db.Employers);
+            db.JobViewLogs.Add(new JobViewLog { Id = 1, JobId = 1, IpAddress = "127.0.0.1", ViewedAt = DateTime.Today.AddDays(-5) });
+            // Outside the default 30-day window: must not be counted.
+            db.JobViewLogs.Add(new JobViewLog { Id = 2, JobId = 1, IpAddress = "127.0.0.2", ViewedAt = DateTime.Today.AddDays(-45) });
             await db.SaveChangesAsync();
-
-            var employer = new Employer { Id = 10, UserId = 1, CompanyId = 100, Position = "HR" };
-            db.Employers.Add(employer);
-
-            var job = new Job
-            {
-                Id = 1,
-                CompanyId = 100,
-                EmployerId = 10,
-                Title = "Integration Job",
-                Description = "Description text that is sufficiently long enough to pass validation.",
-                Requirements = "Requirements text that is sufficiently long enough.",
-                City = "Hà Nội",
-                Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.Today.AddDays(30),
-                CreatedAt = DateTime.Now,
-                UpdatedAt = DateTime.Now
-            };
-            db.Jobs.Add(job);
-
-            var viewLog = new JobViewLog
-            {
-                Id = 1,
-                JobId = 1,
-                IpAddress = "127.0.0.1",
-                ViewedAt = DateTime.Today.AddDays(-5)
-            };
-            db.JobViewLogs.Add(viewLog);
-
-            await db.SaveChangesAsync();
-        }
+        });
 
         // Act
         var response = await _client.GetAsync("/api/v1/reports/employer/summary");
@@ -92,39 +68,6 @@ public class ReportsControllerIntegrationTests : IClassFixture<ReportsController
     [Fact]
     public async Task GetEmployerSummary_WhenSuccessful_ShouldReturn200OK()
     {
-        // Arrange
-        using (var scope = _fixture.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-
-            db.JobViewLogs.RemoveRange(db.JobViewLogs);
-            db.Applications.RemoveRange(db.Applications);
-            db.Jobs.RemoveRange(db.Jobs);
-            db.Employers.RemoveRange(db.Employers);
-            await db.SaveChangesAsync();
-
-            var employer = new Employer { Id = 10, UserId = 1, CompanyId = 100, Position = "HR" };
-            db.Employers.Add(employer);
-
-            var job = new Job
-            {
-                Id = 1,
-                CompanyId = 100,
-                EmployerId = 10,
-                Title = "Integration Job 2",
-                Description = "Description text that is sufficiently long enough to pass validation.",
-                Requirements = "Requirements text that is sufficiently long enough.",
-                City = "Hà Nội",
-                Status = JobStatus.PUBLISHED,
-                ExpiredAt = DateTime.Today.AddDays(30),
-                CreatedAt = DateTime.Now,
-                UpdatedAt = DateTime.Now
-            };
-            db.Jobs.Add(job);
-
-            await db.SaveChangesAsync();
-        }
-
         // Act
         var response = await _client.GetAsync("/api/v1/reports/employer/summary?from=2026-08-01&to=2026-08-31");
 
@@ -136,51 +79,17 @@ public class ReportsControllerIntegrationTests : IClassFixture<ReportsController
         result!.Success.Should().BeTrue();
     }
 
-    public class MySqlFixture : WebApplicationFactory<Program>, IAsyncLifetime
+    [Fact]
+    public async Task GetEmployerSummary_WhenCandidate_ShouldReturn403Forbidden()
     {
-        private readonly MySqlContainer _mysqlContainer = new MySqlBuilder()
-            .WithDatabase("hr_test_reports_db")
-            .WithUsername("test_user")
-            .WithPassword("test_password")
-            .Build();
+        // Arrange: candidates do not hold "report:view" (reports:view).
+        await _factory.WithDbAsync(db => TestDatabaseHelper.CreateCandidateAsync(db, 2));
+        var client = await _factory.CreateClientForUserAsync(2);
 
-        public async Task InitializeAsync()
-        {
-            await _mysqlContainer.StartAsync();
+        // Act
+        var response = await client.GetAsync("/api/v1/reports/employer/summary");
 
-            using var scope = Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            await db.Database.MigrateAsync();
-        }
-
-        public new async Task DisposeAsync()
-        {
-            await _mysqlContainer.StopAsync();
-            await _mysqlContainer.DisposeAsync();
-        }
-
-        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
-        {
-            builder.ConfigureServices(services =>
-            {
-                var descriptor = services.First(d => d.ServiceType == typeof(DbContextOptions<ApplicationDbContext>));
-                services.Remove(descriptor);
-
-                services.AddDbContext<ApplicationDbContext>(options =>
-                {
-                    options.UseMySql(_mysqlContainer.GetConnectionString(), ServerVersion.AutoDetect(_mysqlContainer.GetConnectionString()));
-                });
-
-                var currentUserServiceDescriptor = services.First(d => d.ServiceType == typeof(ICurrentUserService));
-                services.Remove(currentUserServiceDescriptor);
-
-                var mockCurrentUserService = Substitute.For<ICurrentUserService>();
-                mockCurrentUserService.UserId.Returns(1);
-                mockCurrentUserService.Username.Returns("test_employer_1");
-                mockCurrentUserService.HasPermission(Arg.Any<string>()).Returns(true);
-
-                services.AddSingleton(mockCurrentUserService);
-            });
-        }
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }

@@ -71,9 +71,10 @@ export const CvsPage: React.FC = () => {
 
   // Employer search state
   const [searchKeyword, setSearchKeyword] = useState('');
+  const searchRequestRef = useRef(0);
 
-  // Fetch CV List
-  const fetchCvs = async () => {
+  // Fetch CV List (keyword truyền trực tiếp để nút "Đặt lại" không dùng giá trị state cũ)
+  const fetchCvs = async (keyword: string = searchKeyword) => {
     if (!isAuthenticated) {
       setIsBuilderMode(true);
       setLoading(false);
@@ -87,9 +88,19 @@ export const CvsPage: React.FC = () => {
           setCvs(res.data || []);
         }
       } else if (isEmployer) {
-        const res = await cvsService.searchCandidates({ search: searchKeyword });
+        // Bỏ qua phản hồi cũ khi bấm tìm liên tục
+        const requestId = ++searchRequestRef.current;
+        const res = await cvsService.searchCandidates({ search: keyword.trim() || undefined, pageSize: 50 });
+        if (requestId !== searchRequestRef.current) return;
         if (res.success) {
-          setCvs((res.data as any) || []);
+          // API trả CandidateProfileDto (fullName/email/defaultCvUrl...): chuẩn hoá về trường mà thẻ & modal xem nhanh dùng
+          setCvs((res.data?.items || []).map((c) => ({
+            ...c,
+            candidateName: c.fullName,
+            candidateEmail: c.email,
+            cvTitle: c.defaultCvTitle,
+            fileUrl: c.defaultCvUrl,
+          })));
         }
       }
     } catch (err) {
@@ -254,7 +265,17 @@ export const CvsPage: React.FC = () => {
       return;
     }
     const file = e.target.files?.[0];
+    e.target.value = ''; // cho phép chọn lại cùng file sau khi sửa lỗi
     if (!file) return;
+    // Kiểm tra sớm theo đúng quy tắc máy chủ (PdfFileValidator: chỉ PDF, tối đa 5MB)
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      toast.error('Chỉ hỗ trợ tải lên CV định dạng PDF.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('File CV vượt quá 5MB.');
+      return;
+    }
 
     try {
       const res = await cvsService.uploadCv(file.name, file);
@@ -441,8 +462,8 @@ export const CvsPage: React.FC = () => {
     }
   };
 
-  // RENDER: CANDIDATE DASHBOARD
-  if (isCandidate) {
+  // RENDER: CANDIDATE DASHBOARD (khách chưa đăng nhập cũng dùng thử CV Builder; lưu/tải lên mới yêu cầu đăng nhập)
+  if (isCandidate || !isAuthenticated) {
     if (isBuilderMode) {
       return (
         <div className={styles.cvsPage}>
@@ -461,9 +482,11 @@ export const CvsPage: React.FC = () => {
                 {editingCvId ? t('cvs.builder_edit_subtitle', 'Cập nhật, bổ sung thông tin và lưu lại bản thiết kế CV chuẩn A4') : t('cvs.builder_subtitle', 'Nhập thông tin cá nhân và xem trực tiếp CV mẫu chuẩn A4')}
               </p>
             </div>
+            {isAuthenticated && (
             <button className={styles.btnSecondary} onClick={() => { setIsBuilderMode(false); setEditingCvId(null); setEditingCvTitle(''); }}>
               {editingCvId ? t('cvs.btn_cancel_edit', 'Hủy chỉnh sửa') : t('cvs.btn_exit', 'Thoát')}
             </button>
+            )}
           </div>
 
           {/* Stepper Progress */}
@@ -917,11 +940,11 @@ export const CvsPage: React.FC = () => {
               <div className={styles.dragDropArea} onClick={() => document.getElementById('cv-file-upload')?.click()}>
                 <Upload size={24} color="var(--color-text-secondary)" />
                 <p>{t('cvs.upload_drag_text', 'Kéo thả CV hoặc bấm để chọn file')}</p>
-                <span className={styles.uploadHintText}>{t('cvs.upload_hint', 'Hỗ trợ PDF, DOCX tối đa 5MB')}</span>
+                <span className={styles.uploadHintText}>{t('cvs.upload_hint', 'Chỉ hỗ trợ PDF, tối đa 5MB')}</span>
                 <input 
                   id="cv-file-upload" 
                   type="file" 
-                  accept=".pdf,.docx" 
+                  accept=".pdf,application/pdf" 
                   className={styles.hiddenInput} 
                   onChange={handleMockUpload} 
                 />
@@ -956,7 +979,7 @@ export const CvsPage: React.FC = () => {
           onKeyDown={e => e.key === 'Enter' && fetchCvs()}
         />
         <button className={styles.btnPrimary} onClick={() => fetchCvs()}>Tìm kiếm</button>
-        <button className={styles.btnSecondary} onClick={() => { setSearchKeyword(''); fetchCvs(); }}><RotateCcw size={16} /></button>
+        <button className={styles.btnSecondary} title="Đặt lại" onClick={() => { setSearchKeyword(''); fetchCvs(''); }}><RotateCcw size={16} /></button>
       </div>
 
       {/* Candidates List cards */}
@@ -972,8 +995,9 @@ export const CvsPage: React.FC = () => {
             <div key={cv.id} className={styles.uploadCard}>
               <div className={styles.candidateCardHeader}>
                 <div>
-                  <h3 className={styles.candidateName}>{cv.candidateName}</h3>
-                  <span className={styles.candidateEmail}>Email: {cv.candidateEmail}</span>
+                  <h3 className={styles.candidateName}>{cv.candidateName || `Ứng viên #${cv.id}`}</h3>
+                  {cv.currentPosition && <span className={styles.candidateEmail}>{cv.currentPosition}</span>}
+                  {cv.candidateEmail && <span className={styles.candidateEmail}>Email: {cv.candidateEmail}</span>}
                 </div>
                 <span className={`${styles.badge} ${styles.badgePublished}`}>Public Profile</span>
               </div>
@@ -1020,10 +1044,12 @@ export const CvsPage: React.FC = () => {
                     <Eye size={14} />
                     <span>Xem nhanh</span>
                   </button>
-                  <a href={cv.fileUrl} download className={`${styles.btnPrimary} ${styles.modalActionBtnSmall}`}>
-                    <Download size={14} />
-                    <span>Tải CV</span>
-                  </a>
+                  {cv.fileUrl && (
+                    <a href={cv.fileUrl} download className={`${styles.btnPrimary} ${styles.modalActionBtnSmall}`}>
+                      <Download size={14} />
+                      <span>Tải CV</span>
+                    </a>
+                  )}
                 </div>
               </div>
             </div>

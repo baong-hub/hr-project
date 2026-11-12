@@ -129,6 +129,8 @@ public class InviteCandidateToJobHandlerTests : IDisposable
         _context.Companies.Add(company);
         _context.Jobs.Add(job);
         _context.Candidates.Add(candidate);
+        // Người mời là NTD của chính công ty đăng tin
+        _context.Employers.Add(new Employer { Id = 50, UserId = employerUser.Id, CompanyId = company.Id });
         await _context.SaveChangesAsync();
 
         // Act

@@ -1,3 +1,4 @@
+using HR.Application.Common.Helpers;
 using System;
 using System.Linq;
 using System.Threading;
@@ -17,9 +18,11 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResultDto>
     private readonly IApplicationDbContext _context;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IJwtService _jwtService;
+    private readonly ICurrentUserService _currentUserService;
 
-    public LoginHandler(IApplicationDbContext context, IPasswordHasher passwordHasher, IJwtService jwtService)
+    public LoginHandler(IApplicationDbContext context, IPasswordHasher passwordHasher, IJwtService jwtService, ICurrentUserService currentUserService)
     {
+        _currentUserService = currentUserService;
         _context = context;
         _passwordHasher = passwordHasher;
         _jwtService = jwtService;
@@ -40,7 +43,7 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResultDto>
             throw new BadRequestException("AUTH_INVALID_CREDENTIALS", "Email hoặc mật khẩu không chính xác");
         }
 
-        if (user.Status == UserStatus.BLOCKED)
+        if (user.Status == UserStatus.BLOCKED || !user.IsActive)
         {
             throw new ForbiddenException("AUTH_ACCOUNT_BLOCKED", "Tài khoản đã bị khóa bởi quản trị viên");
         }
@@ -56,6 +59,7 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResultDto>
         };
 
         _context.RefreshTokens.Add(refreshToken);
+        var session = _context.StartSession(_currentUserService, user.Id, refreshTokenValue, refreshToken.ExpiresAt);
 
         // Get Permissions
         var permissions = await _context.RolePermissions
@@ -69,11 +73,11 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResultDto>
             username: user.Email,
             siteId: 0,
             allowedSiteIds: Array.Empty<int>(),
-            minRoleLevel: 0,
+            minRoleLevel: await _context.GetMinRoleLevelAsync(user, cancellationToken),
             roles: new[] { user.Role.Name },
             permissions: permissions,
             staffId: null,
-            sessionId: null,
+            sessionId: session.SessionId,
             accountType: null
         );
 
@@ -102,6 +106,7 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResultDto>
                 AvatarUrl = avatarUrl,
                 CompanyName = companyName,
                 CompanyLogoUrl = companyLogo,
+                CompanyId = user.Employer?.CompanyId,
                 Permissions = permissions
             }
         };

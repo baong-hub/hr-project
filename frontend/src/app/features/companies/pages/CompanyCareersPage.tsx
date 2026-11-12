@@ -7,8 +7,10 @@ import { authService } from '../../../core/services/auth.service';
 import type { CompanyDto, CultureHighlight, CompanyFaq, CompanyTestimonial } from '../../../core/models/company.model';
 import type { JobDto } from '../../../core/models/job.model';
 import { toast } from '../../../core/services/toast.service';
-import { matchCity, CITY_OPTIONS } from '../../../core/utils/city.utils';
+import { normalizeCityKey, CITY_OPTIONS } from '../../../core/utils/city.utils';
+import { normalizeText } from '../../../core/services/meta.service';
 import styles from './CompanyCareersPage.module.scss';
+import { LogoImage } from '../../../shared/ui/LogoImage/LogoImage';
 import {
   Building2,
   MapPin,
@@ -24,86 +26,14 @@ import {
   ChevronUp,
   Sparkles,
   ShieldCheck,
-  Plane,
-  Laptop,
-  Coins,
-  Clock,
-  GraduationCap,
   ExternalLink,
   ArrowRight,
   ArrowLeft,
-  Loader2,
-  Play
+  Loader2
 } from 'lucide-react';
 
 const DEFAULT_GALLERY: string[] = [];
 
-const DEFAULT_CULTURE_HIGHLIGHTS: CultureHighlight[] = [
-  {
-    title: 'Đổi mới sáng tạo & Tự chủ cao',
-    description: 'Khuyến khích mọi thành viên chủ động đề xuất giải pháp, thử nghiệm công nghệ mới và đóng góp hiệu quả vào mục tiêu chung.',
-    icon: 'Sparkles'
-  },
-  {
-    title: 'Lấy con người làm trọng tâm',
-    description: 'Tôn trọng sự đa dạng, lắng nghe phản hồi 360 độ và tạo điều kiện tối đa để mỗi cá nhân phát huy năng lực.',
-    icon: 'Users'
-  },
-  {
-    title: 'Work-Life Balance & Sức khỏe toàn diện',
-    description: 'Chính sách làm việc Hybrid linh hoạt, chế độ nghỉ phép dài ngày và chăm sóc sức khỏe thể chất lẫn tinh thần.',
-    icon: 'Heart'
-  },
-  {
-    title: 'Lộ trình thăng tiến minh bạch',
-    description: 'Đánh giá năng lực theo OKR/KPI rõ ràng, ngân sách đào tạo dồi dào cùng cơ hội phát triển lên các vai trò lãnh đạo.',
-    icon: 'GraduationCap'
-  }
-];
-
-const DEFAULT_FAQS: CompanyFaq[] = [
-  {
-    question: 'Quy trình tuyển dụng tại công ty diễn ra như thế nào và trong bao lâu?',
-    answer: 'Quy trình tuyển dụng chuẩn gồm 3 bước: (1) Sàng lọc CV & Đánh giá năng lực online, (2) Phỏng vấn chuyên môn với Trưởng bộ phận, (3) Trao đổi văn hóa & Nhận Offer chính thức. Toàn bộ quy trình diễn ra nhanh chóng trong vòng 5 - 10 ngày làm việc.'
-  },
-  {
-    question: 'Chế độ thử việc và đãi ngộ có tương đương nhân viên chính thức không?',
-    answer: 'Tại công ty, ứng viên thử việc được hưởng từ 85% đến 100% lương chính thức tùy vị trí, kèm theo toàn bộ phụ cấp và quyền tham gia các chương trình teambuilding, đào tạo nội bộ ngay từ ngày đầu tiên.'
-  },
-  {
-    question: 'Công ty có hỗ trợ chế độ làm việc từ xa (Remote / Hybrid) không?',
-    answer: 'Có, chúng tôi áp dụng mô hình Hybrid linh hoạt (cho phép 2 - 3 ngày làm việc từ xa mỗi tuần) đối với khối công nghệ và kỹ thuật. Nhân sự ở xa hoặc có hoàn cảnh đặc biệt có thể đăng ký 100% Remote sau giai đoạn hòa nhập.'
-  },
-  {
-    question: 'Công ty có chính sách hỗ trợ học tập và thi chứng chỉ quốc tế không?',
-    answer: 'Mỗi nhân viên có ngân sách học tập riêng từ 15 - 25 triệu VNĐ/năm để mua khóa học (Udemy, Coursera) và tài trợ 100% lệ phí thi các chứng chỉ quốc tế uy tín (AWS, GCP, Azure, Scrum, PMP).'
-  },
-  {
-    question: 'Môi trường làm việc và văn hóa giao tiếp trong team ra sao?',
-    answer: 'Môi trường làm việc cởi mở, bình đẳng không khoảng cách cấp bậc. Chúng tôi đề cao tinh thần hỗ trợ đồng đội, trao đổi thẳng thắn và cùng nhau vượt qua các thử thách công nghệ lớn.'
-  }
-];
-
-const DEFAULT_TESTIMONIALS: CompanyTestimonial[] = [
-  {
-    authorName: 'Nguyễn Tuấn Anh',
-    authorRole: 'Tech Lead / Senior Architect',
-    content: 'Gia nhập công ty được hơn 3 năm, điều tôi tâm đắc nhất là được tự do lựa chọn công nghệ và kiến trúc hệ thống hiện đại. Văn hóa tôn trọng kỹ sư và không ngại thử sai giúp đội ngũ phát triển rất nhanh.',
-    rating: 5
-  },
-  {
-    authorName: 'Trần Thu Trang',
-    authorRole: 'Product Designer (UI/UX)',
-    content: 'Môi trường làm việc tại đây cực kỳ năng động và tích cực. Pantry luôn đầy ắp đồ ăn nhẹ, thiết bị làm việc chuẩn xịn và đặc biệt là chế độ chăm sóc sức khỏe cho cả gia đình rất chu đáo.',
-    rating: 5
-  },
-  {
-    authorName: 'Lê Hoàng Nam',
-    authorRole: 'Senior Fullstack Engineer',
-    content: 'Chính sách remote linh hoạt và cơ chế thưởng dự án rõ ràng là lý do tôi gắn bó lâu dài. Đội ngũ lãnh đạo luôn lắng nghe tâm tư và tạo mọi điều kiện để anh em cân bằng giữa công việc và gia đình.',
-    rating: 5
-  }
-];
 
 export const CompanyCareersPage: React.FC = () => {
   const { t } = useTranslation();
@@ -131,6 +61,8 @@ export const CompanyCareersPage: React.FC = () => {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
   const isAuthenticated = authService.isAuthenticated();
+  // Theo dõi công ty là tính năng của ứng viên (NTD / Admin bấm sẽ bị từ chối): khách vẫn thấy để được mời đăng nhập
+  const canFollow = !isAuthenticated || authService.getUser()?.role === 'CANDIDATE';
 
   useEffect(() => {
     if (!companyId) return;
@@ -148,12 +80,10 @@ export const CompanyCareersPage: React.FC = () => {
 
           // Fetch Jobs
           try {
-            const jobsRes = await jobsService.getJobs({ page: 1, pageSize: 100 });
+            // Lọc theo công ty ở server (trước đây so tên trên 100 tin đầu toàn hệ thống)
+            const jobsRes = await jobsService.getJobs({ page: 1, pageSize: 100, companyId: cData.id, view: 'public' });
             if (jobsRes.data.success && jobsRes.data.data) {
-              const allItems = jobsRes.data.data.items || [];
-              const matchedJobs = allItems.filter(
-                j => (j.companyName || '').toLowerCase() === (cData.name || '').toLowerCase()
-              );
+              const matchedJobs = jobsRes.data.data.items || [];
               setJobs(matchedJobs);
               setFilteredJobs(matchedJobs);
             }
@@ -164,7 +94,7 @@ export const CompanyCareersPage: React.FC = () => {
           setError(compRes.data.error?.message || t('companies.empty_title', 'Không tìm thấy thông tin doanh nghiệp.'));
         }
       } catch (err: any) {
-        setError(t('common.fail', 'Có lỗi xảy ra khi kết nối máy chủ trang tuyển dụng.'));
+        setError(t('companies.careers_load_error', 'Có lỗi xảy ra khi kết nối máy chủ trang tuyển dụng.'));
       } finally {
         setLoading(false);
       }
@@ -176,15 +106,15 @@ export const CompanyCareersPage: React.FC = () => {
   // Filter Jobs when search or city changes
   useEffect(() => {
     let result = [...jobs];
-    if (jobSearch.trim()) {
-      const q = jobSearch.toLowerCase();
-      result = result.filter(j => 
-        j.title.toLowerCase().includes(q) || 
-        (j.department && j.department.toLowerCase().includes(q))
+    // Không phân biệt hoa/thường, có/không dấu; bỏ khoảng trắng thừa
+    const q = normalizeText(jobSearch);
+    if (q) {
+      result = result.filter(j =>
+        [j.title, j.department, j.category].some(f => !!f && normalizeText(f).includes(q))
       );
     }
     if (selectedCity) {
-      result = result.filter(j => matchCity(j.city || '', selectedCity));
+      result = result.filter(j => normalizeCityKey(j.city || '') === selectedCity);
     }
     setFilteredJobs(result);
   }, [jobSearch, selectedCity, jobs]);
@@ -192,7 +122,7 @@ export const CompanyCareersPage: React.FC = () => {
   // Handle Follow Toggle
   const handleFollowToggle = async () => {
     if (!isAuthenticated) {
-      toast.info(t('auth.login_title', 'Vui lòng đăng nhập để theo dõi doanh nghiệp.'));
+      toast.info(t('companies.login_to_follow', 'Vui lòng đăng nhập để theo dõi doanh nghiệp.'));
       navigate(`/auth/login?redirect=${encodeURIComponent(location.pathname + location.search)}`);
       return;
     }
@@ -205,12 +135,12 @@ export const CompanyCareersPage: React.FC = () => {
         setFollowersCount(res.data.data.followersCount);
         toast.success(
           res.data.data.isFollowing
-            ? t('companies.btn_following', 'Đã theo dõi doanh nghiệp thành công!')
-            : t('common.success', 'Đã hủy theo dõi doanh nghiệp.')
+            ? t('companies.follow_success', 'Đã theo dõi doanh nghiệp thành công!')
+            : t('companies.unfollow_success', 'Đã hủy theo dõi doanh nghiệp.')
         );
       }
     } catch (err) {
-      toast.error(t('common.fail', 'Có lỗi xảy ra khi cập nhật theo dõi.'));
+      toast.error(t('companies.follow_error', 'Có lỗi xảy ra khi cập nhật theo dõi.'));
     } finally {
       setFollowLoading(false);
     }
@@ -230,7 +160,7 @@ export const CompanyCareersPage: React.FC = () => {
       <div className={styles.emptyContainer}>
         <Building2 size={48} className={styles.emptyIcon} />
         <h2 className={styles.emptyTitle}>{t('companies.empty_title', 'Không tìm thấy trang tuyển dụng')}</h2>
-        <p className={styles.emptyDesc}>{error || t('companies.empty_desc', 'Doanh nghiệp này không tồn tại hoặc chưa kích hoạt trang thương hiệu.')}</p>
+        <p className={styles.emptyDesc}>{error || t('companies.careers_not_found', 'Doanh nghiệp này không tồn tại hoặc chưa kích hoạt trang thương hiệu.')}</p>
         <Link to="/companies" className={styles.btnEmptyBack}>
           {t('companies.back_to_list', 'Xem danh sách doanh nghiệp khác')}
         </Link>
@@ -247,7 +177,8 @@ export const CompanyCareersPage: React.FC = () => {
     } catch { }
   }
 
-  let cultureHighlights: CultureHighlight[] = DEFAULT_CULTURE_HIGHLIGHTS;
+  // Chỉ hiển thị nội dung doanh nghiệp tự khai báo (không dùng nội dung mẫu như thể là của công ty)
+  let cultureHighlights: CultureHighlight[] = [];
   if (company.cultureHighlights) {
     try {
       const parsed = JSON.parse(company.cultureHighlights);
@@ -255,7 +186,7 @@ export const CompanyCareersPage: React.FC = () => {
     } catch { }
   }
 
-  let faqsList: CompanyFaq[] = DEFAULT_FAQS;
+  let faqsList: CompanyFaq[] = [];
   if (company.companyFaqs) {
     try {
       const parsed = JSON.parse(company.companyFaqs);
@@ -263,7 +194,21 @@ export const CompanyCareersPage: React.FC = () => {
     } catch { }
   }
 
-  let testimonialsList: CompanyTestimonial[] = DEFAULT_TESTIMONIALS;
+  let testimonialsList: CompanyTestimonial[] = [];
+  // Địa điểm lấy từ chính các tin của công ty (danh sách cố định bỏ sót tỉnh khác như Bắc Ninh)
+  const cityOptions = [{ value: '', label: 'Tất cả địa điểm' }];
+  for (const job of jobs) {
+    const key = normalizeCityKey(job.city || '');
+    if (!key || cityOptions.some(o => o.value === key)) continue;
+    const known = CITY_OPTIONS.find(o => o.value === key);
+    cityOptions.push({ value: key, label: known?.label ?? job.city.trim() });
+  }
+
+  // Phúc lợi do công ty tự khai báo (mỗi dòng / dấu ";" / "•" là một mục)
+  const benefitItems = (company.benefits ?? '')
+    .split(/\r?\n|;|•/)
+    .map((s) => s.replace(/^[-*\s]+/, '').trim())
+    .filter(Boolean);
   if (company.testimonials) {
     try {
       const parsed = JSON.parse(company.testimonials);
@@ -307,11 +252,7 @@ export const CompanyCareersPage: React.FC = () => {
         <div className={styles.brandingBar}>
           <div className={styles.logoCol}>
             <div className={styles.logoBox}>
-              {company.logoUrl ? (
-                <img src={company.logoUrl} alt={company.name} />
-              ) : (
-                company.name.charAt(0)
-              )}
+              <LogoImage src={company.logoUrl} alt={company.name} fallback={company.name.charAt(0)} />
             </div>
             <div className={styles.companyTitle}>
               <div className={styles.nameRow}>
@@ -327,6 +268,7 @@ export const CompanyCareersPage: React.FC = () => {
           </div>
 
           <div className={styles.ctaActions}>
+            {canFollow && (
             <button 
               type="button" 
               className={`${styles.btnFollow} ${isFollowing ? styles.following : ''}`}
@@ -336,6 +278,7 @@ export const CompanyCareersPage: React.FC = () => {
               <Heart size={16} fill={isFollowing ? 'var(--color-primary)' : 'none'} color={isFollowing ? 'var(--color-primary)' : 'var(--color-text-muted)'} />
               {isFollowing ? t('companies.btn_following', 'Đang theo dõi') : t('companies.btn_follow', 'Theo dõi')} ({followersCount})
             </button>
+            )}
 
             <a href="#active-jobs" className={styles.btnViewJobs}>
               <Briefcase size={16} /> {t('companies.tab_jobs', { count: jobs.length, defaultValue: `Xem ${jobs.length} việc làm đang tuyển` })}
@@ -351,7 +294,7 @@ export const CompanyCareersPage: React.FC = () => {
           </div>
           <div className={styles.metaPill}>
             <Users />
-            <span>{t('companies.size_prefix', { size: company.sizeRange, defaultValue: `Quy mô: ${company.sizeRange}` })}</span>
+            <span>{t('companies.size_prefix', { size: /nhân viên|employees/i.test(company.sizeRange ?? '') ? company.sizeRange : `${company.sizeRange} nhân viên`, defaultValue: `Quy mô: ${company.sizeRange}` })}</span>
           </div>
           {company.foundedYear && (
             <div className={styles.metaPill}>
@@ -388,28 +331,21 @@ export const CompanyCareersPage: React.FC = () => {
           {/* Video Showcase Player */}
           <div className={styles.videoCard}>
             {embedUrl ? (
-              <iframe 
-                src={embedUrl} 
-                title="Company Culture Video" 
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
-                allowFullScreen 
+              <iframe
+                src={embedUrl}
+                title={`Video giới thiệu ${company.name}`}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
               />
-            ) : (
-              <div className={styles.videoPlaceholder}>
-                <div className={styles.playBtn} onClick={() => alert(t('companies.video_explore', { name: company.name, defaultValue: `Khám phá hành trình văn hóa tại ${company.name}` }))}>
-                  <Play size={24} fill="var(--color-text-inverse)" color="var(--color-text-inverse)" />
-                </div>
-                <span>{t('companies.video_explore', { name: company.name, defaultValue: `Khám phá hành trình văn hóa tại ${company.name}` })}</span>
-              </div>
-            )}
+            ) : company.bannerUrl ? (
+              <img src={company.bannerUrl} alt={`Không gian làm việc tại ${company.name}`} />
+            ) : null}
           </div>
 
           {/* Culture highlights & values */}
           <div className={styles.cultureTextCol}>
             <p className={styles.cultureIntro}>
-              {company.description || 
-                `${company.name} tự hào xây dựng một văn hóa doanh nghiệp cởi mở, minh bạch và gắn kết. Chúng tôi tôn trọng sự khác biệt, đề cao tinh thần đổi mới và không ngừng nỗ lực để mang lại trải nghiệm làm việc tốt nhất cho toàn thể cán bộ nhân viên.`
-              }
+              {company.description} 
             </p>
 
             <div className={styles.valuesList}>
@@ -452,7 +388,7 @@ export const CompanyCareersPage: React.FC = () => {
       )}
 
       {/* 4. PERKS & BENEFITS */}
-      <section>
+      {benefitItems.length > 0 && (<section>
         <div className={styles.sectionHeader}>
           <span className={styles.subBadge}><ShieldCheck size={12} /> {t('companies.benefits_sub', 'Chế độ & Đãi ngộ')}</span>
           <h2>{t('companies.benefits_title', 'Lợi Ích Đặc Quyền Cho Nhân Sự')}</h2>
@@ -460,63 +396,16 @@ export const CompanyCareersPage: React.FC = () => {
         </div>
 
         <div className={styles.benefitsGrid}>
-          <div className={styles.benefitCard}>
-            <div className={styles.bIcon}><ShieldCheck /></div>
-            <div className={styles.bContent}>
-              <h3>{t('companies.benefit_health_title', 'Bảo Hiểm Sức Khỏe Toàn Diện')}</h3>
-              <p>{t('companies.benefit_health_desc', 'Gói bảo hiểm sức khỏe cao cấp (PVI/Bảo Việt) chi trả nội & ngoại trú cho nhân viên và gói ưu đãi đặc quyền cho người thân.')}</p>
+          {benefitItems.map((item, idx) => (
+            <div key={idx} className={styles.benefitCard}>
+              <div className={styles.bIcon}><ShieldCheck /></div>
+              <div className={styles.bContent}>
+                <p>{item}</p>
+              </div>
             </div>
-          </div>
-
-          <div className={styles.benefitCard}>
-            <div className={styles.bIcon}><Plane /></div>
-            <div className={styles.bContent}>
-              <h3>{t('companies.benefit_trip_title', 'Du Lịch & Team Building Hàng Năm')}</h3>
-              <p>{t('companies.benefit_trip_desc', 'Chuyến du lịch nghỉ dưỡng chuẩn 5 sao hàng năm, các sự kiện dã ngoại, sinh nhật và hoạt động gắn kết sôi nổi mỗi quý.')}</p>
-            </div>
-          </div>
-
-          <div className={styles.benefitCard}>
-            <div className={styles.bIcon}><Laptop /></div>
-            <div className={styles.bContent}>
-              <h3>{t('companies.benefit_tech_title', 'Thiết Bị Công Nghệ Tối Tân')}</h3>
-              <p>{t('companies.benefit_tech_desc', 'Trang bị máy tính làm việc cấu hình cao, màn hình chuyên dụng cùng không gian làm việc tiêu chuẩn.')}</p>
-            </div>
-          </div>
-
-          <div className={styles.benefitCard}>
-            <div className={styles.bIcon}><Coins /></div>
-            <div className={styles.bContent}>
-              <h3>{t('companies.benefit_bonus_title', 'Chính Sách Thưởng & ESOP')}</h3>
-              <p>{t('companies.benefit_bonus_desc', 'Thưởng lương tháng 13 đảm bảo, thưởng nóng hiệu suất (Performance Bonus) định kỳ và cơ hội sở hữu cổ phần ưu đãi ESOP.')}</p>
-            </div>
-          </div>
-
-          <div className={styles.benefitCard}>
-            <div className={styles.bIcon}><Clock /></div>
-            <div className={styles.bContent}>
-              <h3>{t('companies.benefit_flex_title', 'Thời Gian Linh Hoạt & Hybrid')}</h3>
-              <p>{t('companies.benefit_flex_desc', 'Chế độ làm việc Hybrid (làm việc từ xa 2-3 ngày/tuần), giờ giấc làm việc linh hoạt, 14 - 16 ngày nghỉ phép hưởng nguyên lương.')}</p>
-            </div>
-          </div>
-
-          <div className={styles.benefitCard}>
-            <div className={styles.bIcon}><GraduationCap /></div>
-            <div className={styles.bContent}>
-              <h3>{t('companies.benefit_training_title', 'Ngân Sách Học Tập & Chứng Chỉ')}</h3>
-              <p>{t('companies.benefit_training_desc', 'Hỗ trợ $1,000 ngân sách đào tạo mỗi năm, tài trợ 100% lệ phí thi các chứng chỉ công nghệ quốc tế danh giá.')}</p>
-            </div>
-          </div>
+          ))}
         </div>
-
-        {/* Custom Benefits text if provided */}
-        {company.benefits && (
-          <div className={styles.benefitsAdditionalBox}>
-            <strong>{t('companies.benefits_additional', 'Phúc lợi bổ sung từ công ty:')}</strong>
-            {company.benefits}
-          </div>
-        )}
-      </section>
+      </section>)}
 
       {/* 5. ACTIVE JOB OPENINGS */}
       <section id="active-jobs" className={styles.jobsSection}>
@@ -540,8 +429,8 @@ export const CompanyCareersPage: React.FC = () => {
 
           <div className={styles.filterInput}>
             <MapPin />
-            <select value={selectedCity} onChange={e => setSelectedCity(e.target.value)}>
-              {CITY_OPTIONS.map(opt => (
+            <select value={selectedCity} onChange={e => setSelectedCity(e.target.value)} aria-label="Lọc theo địa điểm">
+              {cityOptions.map(opt => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
             </select>
@@ -596,7 +485,7 @@ export const CompanyCareersPage: React.FC = () => {
       </section>
 
       {/* 6. EMPLOYEE TESTIMONIALS & REVIEWS */}
-      <section>
+      {testimonialsList.length > 0 && (<section>
         <div className={styles.sectionHeader}>
           <span className={styles.subBadge}><Star size={12} /> {t('companies.testimonials_sub', 'Đánh giá nội bộ')}</span>
           <h2>{t('companies.testimonials_title', 'Đội Ngũ Nói Gì Về Chúng Tôi?')}</h2>
@@ -630,10 +519,10 @@ export const CompanyCareersPage: React.FC = () => {
             </div>
           ))}
         </div>
-      </section>
+      </section>)}
 
       {/* 7. COMPANY FAQS & Q&A ACCORDION */}
-      <section>
+      {faqsList.length > 0 && (<section>
         <div className={styles.sectionHeader}>
           <span className={styles.subBadge}><Sparkles size={12} /> {t('companies.faqs_sub', 'Hỏi & Đáp')}</span>
           <h2>{t('companies.faqs_title', 'Câu Hỏi Thường Gặp Về Văn Hóa & Tuyển Dụng')}</h2>
@@ -661,7 +550,7 @@ export const CompanyCareersPage: React.FC = () => {
             );
           })}
         </div>
-      </section>
+      </section>)}
     </div>
   );
 };

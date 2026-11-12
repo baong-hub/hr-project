@@ -189,3 +189,18 @@ export const GUEST_SIDEBAR_MENU: SidebarItem[] = [
   }
 ];
 
+
+/**
+ * Nhóm "Khám phá" cho người ĐÃ đăng nhập: các trang công khai (trang chủ, báo cáo lương, cẩm nang...)
+ * vẫn truy cập được từ sidebar, không bị "biến mất" sau khi đăng nhập như trước.
+ */
+export const buildExploreMenu = (showPricing: boolean): SidebarItem => ({
+  label: 'Khám phá',
+  shortName: 'Khám phá',
+  icon: 'Compass',
+  code: 'public:explore',
+  children: GUEST_SIDEBAR_MENU.filter(
+    (item) => ['public:home', 'public:salary', 'public:blog', 'public:about', 'public:contact'].includes(item.code ?? '')
+      || (showPricing && item.code === 'public:pricing')
+  ),
+});

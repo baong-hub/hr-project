@@ -39,7 +39,7 @@ public class ModerateJobCommandHandler(
         }
 
         var action = command.Request.Action?.Trim().ToUpperInvariant() ?? "APPROVE";
-        job.ModeratedAt = DateTime.UtcNow;
+        job.ModeratedAt = DateTime.Now;
         job.ModerationNotes = command.Request.Note?.Trim();
 
         switch (action)

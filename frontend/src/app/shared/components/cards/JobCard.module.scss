@@ -13,20 +13,20 @@
   cursor: pointer;
 
   &:hover {
-    border-color: var(--color-primary, #2563eb);
+    border-color: var(--color-primary);
   }
 
   &.featured {
-    border-color: var(--color-brand-primary, #2563eb);
+    border-color: var(--color-brand-primary);
   }
 
   &.selected {
-    border-color: var(--color-primary, #2563eb);
+    border-color: var(--color-primary);
     background-color: var(--color-bg-subtle, #f8fafc);
   }
 
   &.interactive:focus-visible {
-    outline: 2px solid var(--color-primary, #2563eb);
+    outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
 }
@@ -188,8 +188,8 @@
   transition: all var(--transition-fast, 0.15s ease);
 
   &:hover {
-    color: var(--color-primary, #2563eb);
-    border-color: var(--color-primary, #2563eb);
+    color: var(--color-primary);
+    border-color: var(--color-primary);
     background-color: var(--color-bg-subtle, #f8fafc);
   }
 

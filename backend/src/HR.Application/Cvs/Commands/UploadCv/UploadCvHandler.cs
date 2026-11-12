@@ -1,3 +1,4 @@
+using HR.Application.Common.Helpers;
 using System;
 using System.IO;
 using System.Linq;
@@ -33,7 +34,7 @@ public class UploadCvHandler : IRequestHandler<UploadCvCommand, CandidateCvDto>
         }
 
         // 1. Validation tệp tải lên
-        if (request.ContentType != "application/pdf" && !request.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+        if (!await PdfFileValidator.IsPdfAsync(request.FileName, request.FileContent, cancellationToken))
         {
             throw new BadRequestException("CV_INVALID_FORMAT", "Định dạng file không hợp lệ (Chỉ nhận PDF).");
         }
@@ -74,7 +75,7 @@ public class UploadCvHandler : IRequestHandler<UploadCvCommand, CandidateCvDto>
             Directory.CreateDirectory(uploadsFolder);
         }
 
-        var uniqueFileName = $"{Guid.NewGuid()}_{Path.GetFileName(request.FileName)}";
+        var uniqueFileName = $"{Guid.NewGuid():N}.pdf";
         var filePath = Path.Combine(uploadsFolder, uniqueFileName);
 
         using (var fileStream = new FileStream(filePath, FileMode.Create))

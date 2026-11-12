@@ -22,6 +22,7 @@ public class LogActivitiesController : ControllerBase
     }
 
     [HttpGet]
+    [RequirePermission("logactivity:view")] // Nhật ký audit: chỉ Admin
     public async Task<IActionResult> GetLogs([FromQuery] string moduleName, [FromQuery] int entityId)
     {
         var result = await _mediator.Send(new GetLogActivitiesQuery(moduleName, entityId));

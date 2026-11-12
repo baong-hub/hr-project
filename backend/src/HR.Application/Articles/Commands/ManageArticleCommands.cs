@@ -49,13 +49,13 @@ public class CreateArticleHandler : IRequestHandler<CreateArticleCommand, int>
             AuthorId = _currentUserService.UserId != 0 ? _currentUserService.UserId : null,
             AuthorName = string.IsNullOrWhiteSpace(dto.AuthorName) ? "Ban Biên Tập HR" : dto.AuthorName.Trim(),
             IsPublished = dto.IsPublished,
-            PublishedAt = dto.IsPublished ? DateTime.UtcNow : null,
+            PublishedAt = dto.IsPublished ? DateTime.Now : null,
             ReadingTimeMinutes = dto.ReadingTimeMinutes <= 0 ? 5 : dto.ReadingTimeMinutes,
             SeoTitle = dto.SeoTitle?.Trim(),
             SeoDescription = dto.SeoDescription?.Trim(),
             SeoKeywords = dto.SeoKeywords?.Trim(),
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.Now,
+            UpdatedAt = DateTime.Now
         };
 
         _context.Articles.Add(article);
@@ -107,13 +107,13 @@ public class UpdateArticleHandler : IRequestHandler<UpdateArticleCommand, bool>
         article.IsPublished = dto.IsPublished;
         if (dto.IsPublished && article.PublishedAt == null)
         {
-            article.PublishedAt = DateTime.UtcNow;
+            article.PublishedAt = DateTime.Now;
         }
         article.ReadingTimeMinutes = dto.ReadingTimeMinutes <= 0 ? 5 : dto.ReadingTimeMinutes;
         article.SeoTitle = dto.SeoTitle?.Trim();
         article.SeoDescription = dto.SeoDescription?.Trim();
         article.SeoKeywords = dto.SeoKeywords?.Trim();
-        article.UpdatedAt = DateTime.UtcNow;
+        article.UpdatedAt = DateTime.Now;
 
         await _context.SaveChangesAsync(cancellationToken);
         return true;
@@ -136,7 +136,7 @@ public class DeleteArticleHandler : IRequestHandler<DeleteArticleCommand, bool>
         var article = await _context.Articles.FirstOrDefaultAsync(a => a.Id == request.Id, cancellationToken);
         if (article == null) return false;
 
-        article.DeletedAt = DateTime.UtcNow;
+        article.DeletedAt = DateTime.Now;
         await _context.SaveChangesAsync(cancellationToken);
         return true;
     }

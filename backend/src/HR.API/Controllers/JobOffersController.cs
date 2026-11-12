@@ -1,3 +1,4 @@
+using HR.Application.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -49,7 +50,8 @@ public class JobOffersController(IMediator mediator) : ControllerBase
             throw new BadRequestException("INVALID_FILE", "Tệp tin tải lên không hợp lệ.");
         }
 
-        if (file.ContentType != "application/pdf" && !file.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+        await using var upload = file.OpenReadStream();
+        if (!await PdfFileValidator.IsPdfAsync(file.FileName, upload))
         {
             throw new BadRequestException("INVALID_FILE_FORMAT", "Chỉ chấp nhận file định dạng PDF.");
         }
@@ -65,12 +67,12 @@ public class JobOffersController(IMediator mediator) : ControllerBase
             Directory.CreateDirectory(uploadsFolder);
         }
 
-        var uniqueFileName = $"Offer_{Guid.NewGuid():N}_{Path.GetFileName(file.FileName)}";
+        var uniqueFileName = $"Offer_{Guid.NewGuid():N}.pdf";
         var filePath = Path.Combine(uploadsFolder, uniqueFileName);
 
         using (var stream = new FileStream(filePath, FileMode.Create))
         {
-            await file.CopyToAsync(stream);
+            await upload.CopyToAsync(stream);
         }
 
         var fileUrl = $"/uploads/offers/{uniqueFileName}";

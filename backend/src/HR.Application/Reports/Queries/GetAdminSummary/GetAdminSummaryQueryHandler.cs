@@ -28,7 +28,7 @@ public class GetAdminSummaryQueryHandler : IRequestHandler<GetAdminSummaryQuery,
             throw new ForbiddenException("Bạn không có quyền truy cập dữ liệu báo cáo hệ thống");
         }
 
-        DateTime now = DateTime.UtcNow;
+        DateTime now = DateTime.Now;
         DateTime fromDate;
         DateTime toDate = now;
         DateTime prevFromDate;
@@ -62,8 +62,10 @@ public class GetAdminSummaryQueryHandler : IRequestHandler<GetAdminSummaryQuery,
             fromDate = DateTime.SpecifyKind(parsedFrom, DateTimeKind.Utc);
             if (!string.IsNullOrWhiteSpace(request.To) && DateTime.TryParse(request.To, out var parsedTo))
             {
-                toDate = DateTime.SpecifyKind(parsedTo, DateTimeKind.Utc);
+                // "Đến ngày" chỉ có ngày (yyyy-MM-dd): tính trọn ngày đó
+                toDate = parsedTo.TimeOfDay == TimeSpan.Zero ? parsedTo.Date.AddDays(1).AddTicks(-1) : parsedTo;
             }
+            if (toDate < fromDate) (fromDate, toDate) = (toDate, fromDate);
             var span = toDate - fromDate;
             prevToDate = fromDate;
             prevFromDate = fromDate - span;
@@ -86,19 +88,14 @@ public class GetAdminSummaryQueryHandler : IRequestHandler<GetAdminSummaryQuery,
         var totalApplications = await _context.Applications
             .CountAsync(a => a.DeletedAt == null && a.AppliedAt >= fromDate && a.AppliedAt <= toDate, cancellationToken);
 
-        // All active jobs in the period
+        // Tin đang hoạt động = ảnh chụp HIỆN TẠI (đã đăng + còn hạn), không lọc theo ngày tạo:
+        // trước đây chọn '30 ngày qua' báo 0 tin đang tuyển trong khi sàn đang mở 22 tin
+        var nowForActive = DateTime.Now;
         var activeJobs = await _context.Jobs
-            .CountAsync(j => j.DeletedAt == null && j.Status == HR.Domain.Enums.JobStatus.PUBLISHED && j.CreatedAt >= fromDate && j.CreatedAt <= toDate, cancellationToken);
+            .CountAsync(j => j.DeletedAt == null && j.Status == HR.Domain.Enums.JobStatus.PUBLISHED && j.ExpiredAt >= nowForActive, cancellationToken);
+        var allJobsNow = await _context.Jobs.CountAsync(j => j.DeletedAt == null, cancellationToken);
 
-        // If no items in period (e.g. fresh db or range is too narrow), fallback to all-time active count if totalJobs == 0
-        if (totalJobs == 0)
-        {
-            totalCompanies = await _context.Companies.CountAsync(c => c.DeletedAt == null, cancellationToken);
-            totalCandidates = await _context.Candidates.CountAsync(c => c.DeletedAt == null, cancellationToken);
-            totalJobs = await _context.Jobs.CountAsync(j => j.DeletedAt == null, cancellationToken);
-            totalApplications = await _context.Applications.CountAsync(a => a.DeletedAt == null, cancellationToken);
-            activeJobs = await _context.Jobs.CountAsync(j => j.DeletedAt == null && j.Status == HR.Domain.Enums.JobStatus.PUBLISHED, cancellationToken);
-        }
+        // Không thay bằng số liệu toàn thời gian khi kỳ đang chọn không có tin: bộ lọc thời gian phải phản ánh đúng kỳ
 
 
         // Previous period counts for trends
@@ -112,7 +109,7 @@ public class GetAdminSummaryQueryHandler : IRequestHandler<GetAdminSummaryQuery,
             .CountAsync(a => a.DeletedAt == null && a.AppliedAt >= prevFromDate && a.AppliedAt < prevToDate, cancellationToken);
 
         // Calculations
-        double activeJobsRate = totalJobs > 0 ? Math.Round((double)activeJobs / totalJobs * 100, 1) : 0;
+        double activeJobsRate = allJobsNow > 0 ? Math.Round((double)activeJobs / allJobsNow * 100, 1) : 0;
 
         int CalculateTrend(int current, int previous)
         {
@@ -146,7 +143,8 @@ public class GetAdminSummaryQueryHandler : IRequestHandler<GetAdminSummaryQuery,
             JobsTrendPercentage: jobsTrend,
             ApplicationsTrendPercentage: applicationsTrend,
             JobsTrendLabel: GetTrendLabel(jobsTrend),
-            ApplicationsTrendLabel: GetTrendLabel(applicationsTrend)
+            ApplicationsTrendLabel: GetTrendLabel(applicationsTrend),
+            TotalJobsAllTime: allJobsNow
         );
     }
 }

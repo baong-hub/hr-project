@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Sparkles, X, Send, Bot } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
 import { aiService } from '../../../core/services/ai.service';
 import styles from './AiChatWidget.module.scss';
 
@@ -9,7 +10,14 @@ interface ChatMessage {
   text: string;
 }
 
-export const AiChatWidget: React.FC = () => {
+interface AiChatWidgetProps {
+  /** Khách chưa đăng nhập: API trợ lý yêu cầu đăng nhập nên hiện lời mời đăng nhập thay vì ô nhập */
+  isAuthenticated?: boolean;
+}
+
+export const AiChatWidget: React.FC<AiChatWidgetProps> = ({ isAuthenticated = true }) => {
+  const location = useLocation();
+  const loginHref = `/auth/login?redirect=${encodeURIComponent(location.pathname + location.search)}`;
   const [isOpen, setIsOpen] = useState(false);
   const [inputMessage, setInputMessage] = useState('');
   const [isThinking, setIsThinking] = useState(false);
@@ -35,7 +43,7 @@ export const AiChatWidget: React.FC = () => {
 
   const handleSendMessage = async (textToSend?: string) => {
     const query = (textToSend || inputMessage).trim();
-    if (!query || isThinking) return;
+    if (!query || isThinking || !isAuthenticated) return;
 
     const userMsg: ChatMessage = {
       id: Date.now().toString(),
@@ -151,7 +159,7 @@ export const AiChatWidget: React.FC = () => {
             ))}
 
             {/* Quick suggestions on welcome */}
-            {messages.length === 1 && (
+            {messages.length === 1 && isAuthenticated && (
               <div className={styles.quickPrompts}>
                 <span>Gợi ý câu hỏi nhanh:</span>
                 {quickPrompts.map((prompt, idx) => (
@@ -184,6 +192,15 @@ export const AiChatWidget: React.FC = () => {
           </div>
 
           {/* Input Bar */}
+          {!isAuthenticated ? (
+            <div className={styles.guestCta}>
+              <p>Đăng nhập để trò chuyện với Trợ lý AI và nhận tư vấn CV, phỏng vấn, tin tuyển dụng.</p>
+              <div className={styles.guestCtaActions}>
+                <Link to={loginHref} className={styles.guestLogin}>Đăng nhập</Link>
+                <Link to="/auth/register/candidate" className={styles.guestRegister}>Tạo tài khoản</Link>
+              </div>
+            </div>
+          ) : (
           <div className={styles.inputContainer}>
             <input
               type="text"
@@ -203,6 +220,7 @@ export const AiChatWidget: React.FC = () => {
               <Send size={16} />
             </button>
           </div>
+          )}
         </div>
       )}
     </div>

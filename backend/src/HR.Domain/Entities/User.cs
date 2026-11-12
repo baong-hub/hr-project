@@ -13,7 +13,8 @@ public class User : BaseEntity
     public string? Phone { get; set; }
     public string? FullName { get; set; }
     public string? Address { get; set; }
-    public AccountType AccountType { get; set; }
+    // Mặc định User: enum AccountType.Admin = 0 nên nếu không gán, tài khoản mới sẽ thành Admin
+    public AccountType AccountType { get; set; } = AccountType.User;
     public string? AvatarUrl { get; set; }
     public int SiteId { get; set; }
     public bool IsActive { get; set; } = true;

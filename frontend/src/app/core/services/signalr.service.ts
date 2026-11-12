@@ -28,7 +28,6 @@ class ChatSignalRService {
 
     try {
       await this.connection.start();
-      console.log('SignalR successfully connected to Chat Hub.');
       if (this.currentConversationId) {
         await this.joinConversation(this.currentConversationId);
       }
@@ -70,7 +69,6 @@ class ChatSignalRService {
     if (!this.connection) return;
     try {
       await this.connection.stop();
-      console.log('Chat SignalR connection stopped.');
     } catch (err) {
       console.error('Error stopping Chat SignalR:', err);
     } finally {

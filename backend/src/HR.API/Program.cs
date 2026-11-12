@@ -15,7 +15,8 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 // Nạp file .env từ thư mục hiện tại hoặc thư mục cha (nếu tồn tại) vào Environment Variables
 var searchDir = new DirectoryInfo(Directory.GetCurrentDirectory());
-for (int i = 0; i < 3 && searchDir != null; i++)
+// Tìm tới 5 cấp: chạy từ backend/src/HR.API thì .env gốc dự án nằm ở cấp thứ 4 (trước đây chỉ 3 cấp => không bao giờ nạp được)
+for (int i = 0; i < 5 && searchDir != null; i++)
 {
     var envPath = Path.Combine(searchDir.FullName, ".env");
     if (File.Exists(envPath))
@@ -36,6 +37,23 @@ for (int i = 0; i < 3 && searchDir != null; i++)
         break;
     }
     searchDir = searchDir.Parent;
+}
+
+// .env dùng tên phẳng (SMTP_PASSWORD...), còn code đọc khoá cấu hình (Smtp:Password => biến Smtp__Password).
+// docker-compose đã ánh xạ; khi chạy trực tiếp (dotnet run) ánh xạ tại đây để .env thực sự có hiệu lực.
+foreach (var (flat, section) in new[]
+{
+    ("GEMINI_API_KEY", "Gemini__ApiKey"), ("GEMINI_MODEL", "Gemini__Model"), ("GEMINI_FALLBACK_MODEL", "Gemini__FallbackModel"),
+    ("SMTP_HOST", "Smtp__Host"), ("SMTP_PORT", "Smtp__Port"), ("SMTP_ENABLE_SSL", "Smtp__EnableSsl"),
+    ("SMTP_USERNAME", "Smtp__Username"), ("SMTP_PASSWORD", "Smtp__Password"),
+    ("SMTP_FROM_EMAIL", "Smtp__FromEmail"), ("SMTP_FROM_NAME", "Smtp__FromName"),
+})
+{
+    var value = Environment.GetEnvironmentVariable(flat);
+    if (!string.IsNullOrWhiteSpace(value) && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(section)))
+    {
+        Environment.SetEnvironmentVariable(section, value);
+    }
 }
 
 var builder = WebApplication.CreateBuilder(args);
@@ -86,13 +104,16 @@ builder.Services.AddCors(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter("AuthLimiter", opt =>
-    {
-        opt.PermitLimit = 20;
-        opt.Window = TimeSpan.FromMinutes(1);
-        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        opt.QueueLimit = 0;
-    });
+    // Giới hạn theo IP cho các endpoint xác thực (login, refresh, forgot/reset password, register)
+    options.AddPolicy("AuthLimiter", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+        httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 20,
+            Window = TimeSpan.FromMinutes(1),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        }));
     options.AddSlidingWindowLimiter("GeneralLimiter", opt =>
     {
         opt.PermitLimit = 150;
@@ -150,7 +171,9 @@ app.UseStaticFiles(new StaticFileOptions
     FileProvider = physicalFileProvider,
     ContentTypeProvider = contentTypeProvider,
     ServeUnknownFileTypes = true,
-    DefaultContentType = "application/octet-stream"
+    DefaultContentType = "application/octet-stream",
+    // File do người dùng upload: cấm trình duyệt "đoán" MIME (chống render .pdf giả mạo thành HTML)
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff"
 });
 
 app.UseCors("CorsPolicy");

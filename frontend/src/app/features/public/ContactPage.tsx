@@ -1,26 +1,44 @@
 import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import api from '../../core/services/api.service';
+import { authService } from '../../core/services/auth.service';
 import { SeoHead } from '../../shared/components/SeoHead';
 import { COMPANY_INFO } from '../../config/company-info';
 import styles from './ContactPage.module.scss';
 
+const TOPICS = ['SUPPORT', 'SALES', 'REPORT', 'PRIVACY'];
+
 export const ContactPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const initialTopic = (searchParams.get('topic') || '').toUpperCase();
+  const currentUser = authService.getUser();
   const [formData, setFormData] = useState({
-    fullName: '',
-    email: '',
+    // Người đã đăng nhập: điền sẵn họ tên / email
+    fullName: currentUser?.fullName || '',
+    email: currentUser?.email || '',
     phone: '',
-    topic: 'SUPPORT',
+    topic: TOPICS.includes(initialTopic) ? initialTopic : 'SUPPORT',
     message: ''
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [ticketId, setTicketId] = useState<number | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Gửi thật lên backend (lưu + email cho bộ phận hỗ trợ); lỗi validate do interceptor hiển thị
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-    setTimeout(() => {
+    try {
+      const res = await api.post('/contact', formData, { headers: { 'X-Skip-Success-Toast': 'true' } });
+      if (res.data?.success) {
+        setTicketId(res.data.data?.id ?? null);
+        setSubmitted(true);
+      }
+    } catch {
+      // giữ nguyên form để người dùng sửa và gửi lại
+    } finally {
       setIsSubmitting(false);
-      setSubmitted(true);
-    }, 600);
+    }
   };
 
   const faqs = [
@@ -84,7 +102,7 @@ export const ContactPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className={styles.faqSection}>
+              <div id="faq" className={styles.faqSection}>
                 <h3>Câu hỏi thường gặp</h3>
                 {faqs.map((faq, idx) => (
                   <div key={idx} className={styles.faqItem}>
@@ -101,7 +119,7 @@ export const ContactPage: React.FC = () => {
 
               {submitted ? (
                 <div className={styles.successBox}>
-                  Cảm ơn bạn đã gửi yêu cầu! Đội ngũ hỗ trợ sẽ liên hệ phản hồi qua email trong thời gian sớm nhất.
+                  Cảm ơn bạn đã gửi yêu cầu{ticketId ? ` (mã #${ticketId})` : ''}! Đội ngũ hỗ trợ sẽ phản hồi qua email {formData.email} trong thời gian sớm nhất.
                 </div>
               ) : (
                 <form onSubmit={handleSubmit}>

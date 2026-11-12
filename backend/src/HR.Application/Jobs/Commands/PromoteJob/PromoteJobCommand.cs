@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using HR.Application.Common.Exceptions;
 using HR.Application.Common.Interfaces;
 using HR.Domain.Entities;
+using HR.Domain.Enums;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -51,14 +52,27 @@ public class PromoteJobCommandHandler : IRequestHandler<PromoteJobCommand, Promo
 
         var employer = await _context.Employers.FirstOrDefaultAsync(e => e.UserId == userId, cancellationToken);
         var isOwner = employer != null && employer.CompanyId == job.CompanyId;
-        var isAdmin = _currentUserService.IsSuperAdmin || _currentUserService.Username == "admin" || _currentUserService.HasPermission("job:manage");
+        // Không dùng HasPermission("job:manage") ở đây: mọi NTD đều có quyền đó -> quảng bá được tin của công ty khác
+        var isAdmin = _currentUserService.IsAdmin;
 
         if (!isOwner && !isAdmin)
         {
             throw new ForbiddenException("FORBIDDEN", "Bạn không có quyền quảng bá tin tuyển dụng này.");
         }
 
-        var now = DateTime.UtcNow;
+        // Tính năng trả phí: chỉ công ty có gói dịch vụ trả phí còn hiệu lực
+        if (!isAdmin)
+        {
+            var today = DateTime.Today;
+            var hasPaidPlan = await _context.CompanySubscriptions.AnyAsync(s =>
+                s.CompanyId == job.CompanyId && s.PlanName != SubscriptionPlan.FREE && s.EndDate >= today, cancellationToken);
+            if (!hasPaidPlan)
+            {
+                throw new ForbiddenException("SUBSCRIPTION_REQUIRED", "Tính năng đẩy tin chỉ dành cho doanh nghiệp đang dùng gói trả phí. Vui lòng nâng cấp gói dịch vụ.");
+            }
+        }
+
+        var now = DateTime.Now;
         var package = request.Dto.PackageType?.ToUpperInvariant() ?? "URGENT_7_DAYS";
 
         switch (package)

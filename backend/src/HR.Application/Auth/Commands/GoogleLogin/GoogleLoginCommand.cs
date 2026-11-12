@@ -1,3 +1,4 @@
+using HR.Application.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -25,7 +26,8 @@ public class GoogleLoginCommandHandler(
     IApplicationDbContext context,
     IJwtService jwtService,
     IPasswordHasher passwordHasher,
-    ILogger<GoogleLoginCommandHandler> logger) : IRequestHandler<GoogleLoginCommand, LoginResultDto>
+    ILogger<GoogleLoginCommandHandler> logger,
+    ICurrentUserService currentUserService) : IRequestHandler<GoogleLoginCommand, LoginResultDto>
 {
     public async Task<LoginResultDto> Handle(GoogleLoginCommand request, CancellationToken cancellationToken)
     {
@@ -90,7 +92,8 @@ public class GoogleLoginCommandHandler(
         catch (Exception ex)
         {
             logger.LogError(ex, "Google login failed unexpectedly");
-            throw new UnauthorizedException("GOOGLE_AUTH_FAILED", $"Lỗi xác thực với Google: {ex.Message}");
+            // Chi tiết lỗi đã ghi log; không trả exception message nội bộ về client
+            throw new UnauthorizedException("GOOGLE_AUTH_FAILED", "Lỗi xác thực với Google. Vui lòng thử lại.");
         }
 
         var fullName = !string.IsNullOrWhiteSpace(verifiedFullName) ? verifiedFullName : request.FullName;
@@ -165,7 +168,7 @@ public class GoogleLoginCommandHandler(
         }
         else
         {
-            if (user.Status == UserStatus.BLOCKED)
+            if (user.Status == UserStatus.BLOCKED || !user.IsActive)
             {
                 throw new ForbiddenException("AUTH_ACCOUNT_BLOCKED", "Tài khoản đã bị khóa bởi quản trị viên.");
             }
@@ -191,6 +194,7 @@ public class GoogleLoginCommandHandler(
             IsRevoked = false
         };
         context.RefreshTokens.Add(refreshToken);
+        var session = context.StartSession(currentUserService, user.Id, refreshTokenValue, refreshToken.ExpiresAt);
 
         // Lấy danh sách Permissions
         var permissions = await context.RolePermissions
@@ -204,11 +208,11 @@ public class GoogleLoginCommandHandler(
             username: user.Email,
             siteId: user.SiteId,
             allowedSiteIds: Array.Empty<int>(),
-            minRoleLevel: 0,
+            minRoleLevel: await context.GetMinRoleLevelAsync(user, cancellationToken),
             roles: new[] { user.Role.Name },
             permissions: permissions,
             staffId: null,
-            sessionId: null,
+            sessionId: session.SessionId,
             accountType: user.AccountType.ToString()
         );
 
@@ -227,6 +231,7 @@ public class GoogleLoginCommandHandler(
                 AvatarUrl = user.AvatarUrl,
                 CompanyName = user.Employer?.Company?.Name,
                 CompanyLogoUrl = user.Employer?.Company?.LogoUrl,
+                CompanyId = user.Employer?.CompanyId,
                 Permissions = permissions
             }
         };

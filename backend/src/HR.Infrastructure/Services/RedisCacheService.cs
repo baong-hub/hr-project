@@ -52,8 +52,8 @@ public class RedisCacheService : ICacheService
                 var val = JsonSerializer.Deserialize<T>(json);
                 if (val != null)
                 {
-                    _memoryCache.Set(key, val, TimeSpan.FromMinutes(5));
-                    _trackedKeys.TryAdd(key, 0);
+                    // TTL ngắn: không biết thời gian sống còn lại của bản L2, tránh kéo dài quá TTL gốc của caller
+                    SetLocal(key, val, TimeSpan.FromMinutes(1));
                     return val;
                 }
             }
@@ -73,8 +73,7 @@ public class RedisCacheService : ICacheService
         var exp = expiration ?? TimeSpan.FromMinutes(15);
 
         // Populate L1 MemoryCache
-        _memoryCache.Set(key, value, exp);
-        _trackedKeys.TryAdd(key, 0);
+        SetLocal(key, value, exp);
 
         // Populate L2 DistributedCache
         try
@@ -90,6 +89,19 @@ public class RedisCacheService : ICacheService
         {
             _logger.LogWarning(ex, "[CACHE] Failed to set distributed cache key: {Key}", key);
         }
+    }
+
+    // Ghi L1 và theo dõi key; key tự bị bỏ khỏi _trackedKeys khi hết hạn (nếu không, mỗi chuỗi tìm kiếm
+    // khác nhau sẽ thêm 1 key vĩnh viễn -> rò rỉ bộ nhớ)
+    private void SetLocal<T>(string key, T value, TimeSpan expiration)
+    {
+        var options = new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = expiration };
+        options.RegisterPostEvictionCallback((evictedKey, _, reason, _) =>
+        {
+            if (reason != EvictionReason.Replaced) _trackedKeys.TryRemove((string)evictedKey, out _);
+        });
+        _memoryCache.Set(key, value, options);
+        _trackedKeys.TryAdd(key, 0);
     }
 
     public async Task RemoveAsync(string key, CancellationToken cancellationToken = default)

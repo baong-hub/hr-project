@@ -1,4 +1,5 @@
-const CACHE_NAME = 'hr-portal-cache-v1';
+// Đổi version để client xóa cache cũ (cache v1 từng lưu cả file upload riêng tư)
+const CACHE_NAME = 'hr-portal-cache-v2';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -33,6 +34,9 @@ self.addEventListener('fetch', (event) => {
     event.request.method !== 'GET' ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/swagger') ||
+    // File người dùng upload (CV, avatar, thư mời) và ghi âm: riêng tư + có thể bị thay thế -> không cache
+    url.pathname.startsWith('/uploads/') ||
+    url.pathname.startsWith('/recordings/') ||
     url.origin !== self.location.origin
   ) {
     return;
@@ -42,7 +46,8 @@ self.addEventListener('fetch', (event) => {
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request).catch(() => {
-        return caches.match('/') || caches.match(event.request);
+        // caches.match trả Promise (luôn truthy) nên "||" cũ không bao giờ fallback
+        return caches.match('/').then((res) => res || caches.match(event.request));
       })
     );
     return;

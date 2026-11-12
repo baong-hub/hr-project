@@ -34,6 +34,35 @@
   }
 }
 
+.filterArea {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--spacing-xs);
+}
+
+.customRange {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+
+  input {
+    padding: var(--spacing-xxs) var(--spacing-xs);
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-bg-card);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-xs);
+  }
+}
+
+.customRangeError {
+  color: var(--color-danger);
+}
+
 .filterGroup {
   display: flex;
   background-color: var(--color-bg-card);
@@ -373,4 +402,9 @@
   &:hover {
     opacity: 0.9;
   }
+}
+
+.tableMuted {
+  color: var(--color-text-muted);
+  font-size: 12px;
 }

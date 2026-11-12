@@ -14,7 +14,7 @@ public class ChangeApplicationStatusValidator : AbstractValidator<ChangeApplicat
 
         RuleFor(x => x.Status)
             .NotEmpty()
-            .Must(status => Enum.TryParse<ApplicationStatus>(status, true, out _))
+            .Must(status => Enum.TryParse<ApplicationStatus>(status, true, out var s) && Enum.IsDefined(s)) // TryParse nhận cả "99"
             .WithMessage("Trạng thái ứng tuyển không hợp lệ.");
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -67,7 +68,7 @@ public class UploadCvHandlerTests : IDisposable
         }
         await _context.SaveChangesAsync();
 
-        var dummyStream = new MemoryStream(Encoding.UTF8.GetBytes("pdf content"));
+        var dummyStream = new MemoryStream(Encoding.UTF8.GetBytes("%PDF-1.4 pdf content"));
         var command = new UploadCvCommand(
             CvTitle: "CV 6 New",
             FileContent: dummyStream,
@@ -109,13 +110,36 @@ public class UploadCvHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task Handle_WhenHtmlDisguisedAsPdf_ShouldThrowBadRequestException()
+    {
+        // Arrange: đuôi .pdf + Content-Type giả mạo nhưng nội dung là HTML
+        _currentUserService.UserId.Returns(1);
+
+        var dummyStream = new MemoryStream(Encoding.UTF8.GetBytes("<script>alert(1)</script>"));
+        var command = new UploadCvCommand(
+            CvTitle: "CV Disguised",
+            FileContent: dummyStream,
+            FileName: "cv.pdf",
+            ContentType: "application/pdf",
+            FileSizeBytes: dummyStream.Length
+        );
+
+        // Act
+        Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<BadRequestException>()
+            .WithMessage("Định dạng file không hợp lệ (Chỉ nhận PDF).");
+    }
+
+    [Fact]
     public async Task Handle_WhenFileSizeGreaterThan5MB_ShouldThrowBadRequestException()
     {
         // Arrange
         var currentUserId = 1;
         _currentUserService.UserId.Returns(currentUserId);
 
-        var dummyStream = new MemoryStream(new byte[6 * 1024 * 1024]); // 6MB
+        var dummyStream = new MemoryStream("%PDF-"u8.ToArray().Concat(new byte[6 * 1024 * 1024]).ToArray()); // 6MB
         var command = new UploadCvCommand(
             CvTitle: "CV Too Large",
             FileContent: dummyStream,
@@ -157,7 +181,7 @@ public class UploadCvHandlerTests : IDisposable
         });
         await _context.SaveChangesAsync();
 
-        var dummyStream = new MemoryStream(Encoding.UTF8.GetBytes("pdf content"));
+        var dummyStream = new MemoryStream(Encoding.UTF8.GetBytes("%PDF-1.4 pdf content"));
         var command = new UploadCvCommand(
             CvTitle: "New Uploaded CV",
             FileContent: dummyStream,
@@ -188,7 +212,7 @@ public class UploadCvHandlerTests : IDisposable
         var currentUserId = 3;
         _currentUserService.UserId.Returns(currentUserId);
 
-        var dummyStream = new MemoryStream(Encoding.UTF8.GetBytes("first pdf content"));
+        var dummyStream = new MemoryStream(Encoding.UTF8.GetBytes("%PDF-1.4 first pdf content"));
         var command = new UploadCvCommand(
             CvTitle: "First CV",
             FileContent: dummyStream,

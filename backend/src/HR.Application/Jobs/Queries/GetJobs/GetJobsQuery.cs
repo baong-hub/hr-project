@@ -29,5 +29,9 @@ public record GetJobsQuery(
     bool? IsFeatured = null,
     bool? IsUrgent = null,
     string? Status = null,
-    string? Sort = "newest"
+    string? Sort = "newest",
+    int? CompanyId = null,
+    // "public": luôn trả bảng tin công khai (tin PUBLISHED còn hạn) kể cả khi người gọi là NTD/Admin
+    // (trang /jobs, trang chủ). Bỏ trống: NTD thấy tin của công ty mình, Admin thấy tất cả.
+    string? View = null
 ) : IRequest<PagedResult<JobDto>>;

@@ -32,7 +32,7 @@ public class ResolveViolationReportCommandHandler(
         report.Status = req.Status;
         report.Resolution = req.Resolution?.Trim();
         report.ResolvedById = userId;
-        report.UpdatedAt = DateTime.UtcNow;
+        report.UpdatedAt = DateTime.Now;
 
         if (req.HideTarget)
         {
@@ -42,7 +42,7 @@ public class ResolveViolationReportCommandHandler(
                 if (job != null)
                 {
                     job.Status = JobStatus.CLOSED;
-                    job.DeletedAt = DateTime.UtcNow; // Ẩn tin vi phạm
+                    job.DeletedAt = DateTime.Now; // Ẩn tin vi phạm
                 }
             }
             else if (report.TargetType == ViolationTargetType.COMPANY)
@@ -51,7 +51,7 @@ public class ResolveViolationReportCommandHandler(
                 if (company != null)
                 {
                     company.IsVerified = false;
-                    company.DeletedAt = DateTime.UtcNow; // Ẩn doanh nghiệp vi phạm
+                    company.DeletedAt = DateTime.Now; // Ẩn doanh nghiệp vi phạm
                 }
             }
         }

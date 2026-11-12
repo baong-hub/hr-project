@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using HR.Application.Common.Models;
 using HR.Application.Companies.Dtos;
+using HR.Application.Companies.Team;
 using HR.Application.Companies.Commands.UpdateCompany;
 using HR.Application.Companies.Commands.FollowCompany;
 using HR.Application.Companies.Queries.GetCompanyById;
@@ -21,7 +22,7 @@ public class CompaniesController(IMediator mediator) : ControllerBase
 {
     [HttpGet]
     [AllowAnonymous]
-    [ResponseCache(Duration = 30, VaryByQueryKeys = new[] { "*" })]
+    [ResponseCache(Duration = 30, VaryByQueryKeys = new[] { "*" }, VaryByHeader = "Authorization")] // nội dung khác nhau giữa khách và người đã đăng nhập
     public async Task<IActionResult> GetAll([FromQuery] GetCompaniesQuery query)
     {
         var result = await mediator.Send(query);
@@ -30,7 +31,7 @@ public class CompaniesController(IMediator mediator) : ControllerBase
 
     [HttpGet("{id:int}")]
     [AllowAnonymous]
-    [ResponseCache(Duration = 30, VaryByQueryKeys = new[] { "id" })]
+    [ResponseCache(Duration = 30, VaryByQueryKeys = new[] { "id" }, VaryByHeader = "Authorization")] // nội dung khác nhau giữa khách và người đã đăng nhập
     public async Task<IActionResult> GetById(int id)
     {
         var result = await mediator.Send(new GetCompanyByIdQuery(id));
@@ -68,6 +69,23 @@ public class CompaniesController(IMediator mediator) : ControllerBase
         var result = await mediator.Send(new HR.Application.Companies.Commands.VerifyCompany.VerifyCompanyCommand(id, request.Action, request.TaxCode));
         return Ok(ApiResponse<CompanyDto>.Ok(result));
     }
+
+    // --- Đội tuyển dụng của doanh nghiệp (giới hạn số tài khoản theo gói dịch vụ) ---
+
+    [HttpGet("my/team")]
+    [RequirePermission("company:update")]
+    public async Task<IActionResult> GetMyTeam()
+        => Ok(ApiResponse<RecruiterTeamDto>.Ok(await mediator.Send(new GetMyRecruiterTeamQuery())));
+
+    [HttpPost("my/team")]
+    [RequirePermission("company:update")]
+    public async Task<IActionResult> AddRecruiter([FromBody] AddRecruiterCommand command)
+        => Ok(ApiResponse<RecruiterMemberDto>.Ok(await mediator.Send(command)));
+
+    [HttpDelete("my/team/{employerId:int}")]
+    [RequirePermission("company:update")]
+    public async Task<IActionResult> RemoveRecruiter(int employerId)
+        => Ok(ApiResponse<bool>.Ok(await mediator.Send(new RemoveRecruiterCommand(employerId))));
 }
 
 public record VerifyCompanyRequest(string Action, string? TaxCode = null);

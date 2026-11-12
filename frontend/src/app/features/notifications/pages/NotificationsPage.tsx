@@ -179,7 +179,7 @@ export const NotificationsPage: React.FC = () => {
 
             <div className={styles.pagination}>
               <div className={styles.paginationInfo}>
-                {t('common.show', 'Xem')}{' '}
+                {t('notifications.view', 'Xem')}{' '}
                 <select
                   value={pageSize}
                   onChange={(e) => {

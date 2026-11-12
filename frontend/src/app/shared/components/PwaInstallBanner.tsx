@@ -10,6 +10,13 @@ interface BeforeInstallPromptEvent extends Event {
 export const PwaInstallBanner: React.FC = () => {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isVisible, setIsVisible] = useState(false);
+  // Không hiện cùng lúc với banner cookie (2 banner cùng góc đè chữ lên nhau): chờ người dùng trả lời cookie trước
+  const [consentAnswered, setConsentAnswered] = useState(() => !!localStorage.getItem('hr_privacy_consent_v1'));
+  useEffect(() => {
+    const onConsent = () => setConsentAnswered(true);
+    window.addEventListener('hr-consent-answered', onConsent);
+    return () => window.removeEventListener('hr-consent-answered', onConsent);
+  }, []);
 
   useEffect(() => {
     // Check if dismissed recently (e.g. within 7 days)
@@ -56,7 +63,7 @@ export const PwaInstallBanner: React.FC = () => {
     localStorage.setItem('pwa_banner_dismissed_at', Date.now().toString());
   };
 
-  if (!isVisible) return null;
+  if (!isVisible || !consentAnswered) return null;
 
   return (
     <aside 

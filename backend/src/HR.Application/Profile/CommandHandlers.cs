@@ -1,4 +1,5 @@
 using HR.Application.Common.Exceptions;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,8 @@ namespace HR.Application.Profile;
 public class ChangePasswordCommandHandler(
     IApplicationDbContext context,
     ICurrentUserService currentUserService,
-    IPasswordHasher passwordHasher
+    IPasswordHasher passwordHasher,
+    ISessionValidationService sessionValidationService
 ) : IRequestHandler<ChangePasswordCommand, bool>
 {
     public async Task<bool> Handle(ChangePasswordCommand request, CancellationToken cancellationToken)
@@ -43,7 +45,10 @@ public class ChangePasswordCommandHandler(
 
         // Hash and update
         user.PasswordHash = passwordHasher.Hash(request.NewPassword);
-        user.UpdatedAt = DateTime.UtcNow;
+        user.UpdatedAt = DateTime.Now;
+
+        // Đăng xuất mọi thiết bị khác, giữ phiên đang thao tác
+        await context.RevokeAllSessionsAsync(sessionValidationService, user.Id, user.Id, cancellationToken, currentUserService.SessionId);
 
         await context.SaveChangesAsync(cancellationToken);
         return true;

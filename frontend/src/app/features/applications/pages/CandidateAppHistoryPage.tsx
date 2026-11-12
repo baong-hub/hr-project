@@ -8,6 +8,14 @@ import type { JobOffer } from '../../../core/models/job-offer.model';
 import { CandidateOfferModal } from '../../job-offers/components/CandidateOfferModal';
 import styles from './ApplicationsPage.module.scss'; // Reusing shared styles
 
+
+const OFFER_BANNER_TITLE: Record<string, string> = {
+  ACCEPTED: 'Bạn đã chính thức chấp nhận thư mời nhận việc!',
+  NEGOTIATING: 'Đang chờ nhà tuyển dụng phản hồi đề nghị thương lượng',
+  DECLINED: 'Bạn đã từ chối thư mời nhận việc này',
+  EXPIRED: 'Thư mời nhận việc đã hết hạn phản hồi',
+  CANCELLED: 'Nhà tuyển dụng đã thu hồi thư mời này',
+};
 export const CandidateAppHistoryPage: React.FC = () => {
   const { t } = useTranslation();
   const [applications, setApplications] = useState<ApplicationDto[]>([]);
@@ -49,6 +57,30 @@ export const CandidateAppHistoryPage: React.FC = () => {
       toast.error(msg);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const [withdrawingId, setWithdrawingId] = useState<number | null>(null);
+
+  // Rút hồ sơ: không hoàn tác được và không nộp lại vào cùng tin này
+  const handleWithdraw = async (app: ApplicationDto) => {
+    const confirmed = window.confirm(
+      `Rút hồ sơ ứng tuyển vị trí "${app.jobTitle}"?\n\nLịch phỏng vấn và thư mời nhận việc liên quan sẽ bị hủy. Bạn sẽ không thể nộp lại vào tin này.`
+    );
+    if (!confirmed) return;
+    const reason = window.prompt('Lý do rút hồ sơ (không bắt buộc):') ?? undefined;
+
+    setWithdrawingId(app.id);
+    try {
+      const res = await applicationsService.withdraw(app.id, reason?.trim() || undefined);
+      if (res.data?.success) {
+        toast.success('Đã rút hồ sơ ứng tuyển.');
+        await fetchApplications();
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setWithdrawingId(null);
     }
   };
 
@@ -105,6 +137,7 @@ export const CandidateAppHistoryPage: React.FC = () => {
             let offerBannerClass = styles.offerBannerPending;
             if (offer?.status === 'ACCEPTED') offerBannerClass = styles.offerBannerAccepted;
             else if (offer?.status === 'NEGOTIATING') offerBannerClass = styles.offerBannerNegotiating;
+            else if (offer && ['DECLINED', 'EXPIRED', 'CANCELLED'].includes(offer.status)) offerBannerClass = styles.offerBannerClosed;
 
             return (
               <div key={app.id} className={styles.stepperContainer}>
@@ -125,6 +158,16 @@ export const CandidateAppHistoryPage: React.FC = () => {
                     >
                       {t('cvs.preview_online', 'Xem CV đã nộp')}
                     </a>
+                    {!['HIRED', 'REJECTED', 'WITHDRAWN'].includes(app.status) && (
+                      <button
+                        type="button"
+                        className={styles.btnSecondary}
+                        onClick={() => handleWithdraw(app)}
+                        disabled={withdrawingId === app.id}
+                      >
+                        {withdrawingId === app.id ? 'Đang rút...' : 'Rút hồ sơ'}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -133,11 +176,8 @@ export const CandidateAppHistoryPage: React.FC = () => {
                   <div className={`${styles.offerBanner} ${offerBannerClass}`}>
                     <div>
                       <div className={styles.offerBannerTitle}>
-                        {offer.status === 'ACCEPTED'
-                          ? t('offers.status_hired', 'Bạn đã chính thức ký duyệt nhận việc thành công!')
-                          : offer.status === 'NEGOTIATING'
-                            ? t('offers.status_negotiating', 'Đang chờ phản hồi thương lượng từ Nhà tuyển dụng')
-                            : t('offers.title', 'Bạn nhận được Thư Mời Nhận Việc (Job Offer)!')}
+                        {/* Không dùng t('offers.title'/'offers.status_hired'): các khoá này đã mang nghĩa khác trong file dịch */}
+                        {OFFER_BANNER_TITLE[offer.status] ?? 'Bạn nhận được Thư Mời Nhận Việc (Job Offer)!'}
                       </div>
                       <div className={styles.offerBannerSubtitle}>
                         {t('offers.salary_official', 'Tổng thu nhập')}: <strong>{new Intl.NumberFormat(t('common.locale', 'vi-VN'), { style: 'currency', currency: 'VND' }).format(offer.totalSalary)} {t('offers.per_month', '/ tháng')}</strong> • {t('offers.start_date', 'Ngày bắt đầu')}: <strong>{new Date(offer.startDate).toLocaleDateString(t('common.locale', 'vi-VN'))}</strong>
@@ -150,7 +190,7 @@ export const CandidateAppHistoryPage: React.FC = () => {
                     >
                       {offer.status === 'PENDING'
                         ? t('offers.btn_view_respond', 'Xem Thư Mời & Phản Hồi')
-                        : t('offers.btn_view_respond', 'Xem Chi Tiết Thư Mời')}
+                        : 'Xem chi tiết thư mời'}
                     </button>
                   </div>
                 )}

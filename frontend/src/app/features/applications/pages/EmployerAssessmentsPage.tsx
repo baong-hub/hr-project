@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   BookOpen,
   Clock,
@@ -17,6 +17,7 @@ import type {
   TestDetailResult
 } from '../../../core/models/technical-test.model';
 import { toast } from '../../../core/services/toast.service';
+import { normalizeText } from '../../../core/services/meta.service';
 import { useNavigate } from 'react-router-dom';
 import styles from './EmployerAssessmentsPage.module.scss';
 
@@ -73,18 +74,20 @@ export const EmployerAssessmentsPage: React.FC = () => {
   const loadJobs = useCallback(async () => {
     try {
       setLoadingJobs(true);
-      const res = await jobsService.getJobs();
-      const list = res.data?.data?.items || (res.data?.data as any) || [];
+      // Lấy đủ tin của công ty (mặc định API chỉ trả trang đầu)
+      const res = await jobsService.getJobs({ pageSize: 100 });
+      const raw: any = res.data?.data;
+      const list = Array.isArray(raw) ? raw : raw?.items || [];
       setJobs(list);
-      if (list.length > 0 && !selectedJobId) {
-        setSelectedJobId(list[0].id);
+      if (list.length > 0) {
+        setSelectedJobId(prev => prev ?? list[0].id);
       }
     } catch {
       toast.error('Không thể tải danh sách tin tuyển dụng.');
     } finally {
       setLoadingJobs(false);
     }
-  }, [selectedJobId]);
+  }, []);
 
   useEffect(() => {
     loadJobs();
@@ -139,23 +142,27 @@ export const EmployerAssessmentsPage: React.FC = () => {
   }, [selectedJobId, activeTab, loadTemplateForJob]);
 
   // Load danh sách kết quả test khi sang tab results
+  // Bỏ qua response cũ khi đổi bộ lọc tin tuyển dụng liên tục
+  const resultsSeqRef = useRef(0);
   const loadAllResults = useCallback(async () => {
+    const seq = ++resultsSeqRef.current;
     try {
       setLoadingResults(true);
+      let list: TechnicalTestSummary[];
       if (resultFilterJob === 'all') {
         // Tải kết quả của tất cả các job có trong danh sách
-        const allPromises = jobs.map(j => technicalTestService.getTestsByJob(j.id).catch(() => ({ data: [] })));
+        const allPromises = jobs.map(j => technicalTestService.getTestsByJob(j.id).catch(() => ({ data: [] as TechnicalTestSummary[] })));
         const allRes = await Promise.all(allPromises);
-        const combined = allRes.flatMap(r => r.data || []);
-        setTestResults(combined);
+        list = allRes.flatMap(r => (Array.isArray(r.data) ? r.data : []));
       } else {
         const res = await technicalTestService.getTestsByJob(Number(resultFilterJob));
-        setTestResults(res.data || []);
+        list = Array.isArray(res.data) ? res.data : [];
       }
+      if (seq === resultsSeqRef.current) setTestResults(list);
     } catch {
-      toast.error('Không thể tải danh sách kết quả kiểm tra.');
+      if (seq === resultsSeqRef.current) toast.error('Không thể tải danh sách kết quả kiểm tra.');
     } finally {
-      setLoadingResults(false);
+      if (seq === resultsSeqRef.current) setLoadingResults(false);
     }
   }, [jobs, resultFilterJob]);
 
@@ -293,11 +300,12 @@ export const EmployerAssessmentsPage: React.FC = () => {
   };
 
   // Lọc kết quả tìm kiếm
+  // So khớp không phân biệt hoa/thường và dấu tiếng Việt
+  const searchKey = normalizeText(searchTerm);
   const filteredResults = testResults.filter(r => {
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
-      const matchName = r.candidateName?.toLowerCase().includes(term);
-      const matchJob = r.jobTitle?.toLowerCase().includes(term);
+    if (searchKey) {
+      const matchName = normalizeText(r.candidateName || '').includes(searchKey);
+      const matchJob = normalizeText(r.jobTitle || '').includes(searchKey);
       if (!matchName && !matchJob) return false;
     }
     return true;
@@ -621,8 +629,17 @@ export const EmployerAssessmentsPage: React.FC = () => {
           ) : filteredResults.length === 0 ? (
             <div className={styles.emptyResults}>
               <Users size={48} color="var(--color-text-muted)" />
-              <h3>Chưa có bài kiểm tra nào</h3>
-              <p>Khi ứng viên làm bài thi năng lực, kết quả chấm điểm tự động sẽ hiển thị tại đây.</p>
+              {testResults.length > 0 ? (
+                <>
+                  <h3>Không có kết quả phù hợp</h3>
+                  <p>Không tìm thấy bài kiểm tra nào khớp với từ khóa tìm kiếm.</p>
+                </>
+              ) : (
+                <>
+                  <h3>Chưa có bài kiểm tra nào</h3>
+                  <p>Khi ứng viên làm bài thi năng lực, kết quả chấm điểm tự động sẽ hiển thị tại đây.</p>
+                </>
+              )}
             </div>
           ) : (
             <div className={styles.tableWrapper}>

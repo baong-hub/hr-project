@@ -6,6 +6,7 @@ using HR.Application.Common.Interfaces;
 using HR.Application.Subscriptions.Dtos;
 using HR.Domain.Entities;
 using HR.Domain.Enums;
+using HR.Domain.Rules;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,7 +24,8 @@ public class HandlePaymentWebhookCommandHandler(
     IApplicationDbContext context,
     IEmailService emailService,
     IConfiguration configuration,
-    ILogger<HandlePaymentWebhookCommandHandler> logger) : IRequestHandler<HandlePaymentWebhookCommand, bool>
+    ILogger<HandlePaymentWebhookCommandHandler> logger,
+    IIntegrationSettings? settings = null) : IRequestHandler<HandlePaymentWebhookCommand, bool>
 {
     public async Task<bool> Handle(HandlePaymentWebhookCommand command, CancellationToken cancellationToken)
     {
@@ -31,12 +33,17 @@ public class HandlePaymentWebhookCommandHandler(
         logger.LogInformation("Processing payment webhook: OrderId={OrderId}, Status={Status}, Amount={Amount}", req.OrderId, req.Status, req.Amount);
 
         // Xác thực chữ ký số HMAC-SHA256 hoặc Secret Header từ cổng thanh toán
-        var secret = configuration["Payment:WebhookSecret"] 
-                     ?? configuration["PAYMENT_WEBHOOK_SECRET"] 
-                     ?? "hr_portal_payment_webhook_secret_key_secure_2026_super_safe";
+        // Fail closed: secret rỗng nghĩa là ai cũng tự tính được chữ ký hợp lệ
+        // Ưu tiên secret nhập trên trang Cấu hình hệ thống (nhóm Thanh toán), rồi tới cấu hình file
+        var dbSecret = settings != null
+            ? await settings.GetAsync(HR.Application.Common.Settings.SystemConfigKeys.PaymentWebhookSecret, cancellationToken: cancellationToken)
+            : null;
+        var secret = new[] { dbSecret, configuration["Payment:WebhookSecret"], configuration["PAYMENT_WEBHOOK_SECRET"] }
+                         .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s))?.Trim()
+                     ?? throw new InvalidOperationException("Payment webhook secret chưa được cấu hình (Payment:WebhookSecret).");
 
         var headerSecret = command.SecretHeader;
-        var isHeaderValid = !string.IsNullOrEmpty(headerSecret) && string.Equals(headerSecret.Trim(), secret.Trim(), StringComparison.Ordinal);
+        var isHeaderValid = !string.IsNullOrEmpty(headerSecret) && FixedTimeEquals(headerSecret.Trim(), secret);
 
         var isSignatureValid = false;
         if (!string.IsNullOrWhiteSpace(req.Signature))
@@ -48,10 +55,7 @@ public class HandlePaymentWebhookCommandHandler(
             var hashHex2 = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(rawData2))).ToLowerInvariant();
 
             var sig = req.Signature.Trim().ToLowerInvariant();
-            if (sig == hashHex1 || sig == hashHex2)
-            {
-                isSignatureValid = true;
-            }
+            isSignatureValid = FixedTimeEquals(sig, hashHex1) || FixedTimeEquals(sig, hashHex2);
         }
 
         if (!isHeaderValid && !isSignatureValid)
@@ -68,10 +72,20 @@ public class HandlePaymentWebhookCommandHandler(
 
         // Parse orderId format: HR_SUB_{companyId}_{timestamp}_{plan}
         var parts = req.OrderId.Split('_');
-        if (parts.Length < 5 || !int.TryParse(parts[2], out int companyId) || !Enum.TryParse<SubscriptionPlan>(parts[4], out var plan))
+        if (parts.Length < 5 || !int.TryParse(parts[2], out int companyId) || !long.TryParse(parts[3], out long orderTimestamp)
+            || !Enum.TryParse<SubscriptionPlan>(parts[4], out var plan))
         {
             throw new BadRequestException("INVALID_ORDER_ID", "Mã đơn hàng không hợp lệ.");
         }
+
+        var limits = SubscriptionPlanCatalog.Get(plan);
+        // Số tiền phải khớp đúng giá N tháng (từ 12 tháng có giảm giá năm) — cùng công thức với CreateCheckoutCommand
+        var paidMonths = plan == SubscriptionPlan.FREE ? null : SubscriptionPlanCatalog.MonthsForAmount(plan, req.Amount);
+        if (paidMonths == null)
+        {
+            throw new BadRequestException("INVALID_PAYMENT_AMOUNT", "Số tiền thanh toán không khớp với gói đăng ký.");
+        }
+        var months = paidMonths.Value;
 
         var company = await context.Companies
             .FirstOrDefaultAsync(c => c.Id == companyId && c.DeletedAt == null, cancellationToken);
@@ -84,31 +98,21 @@ public class HandlePaymentWebhookCommandHandler(
         var sub = await context.CompanySubscriptions
             .FirstOrDefaultAsync(s => s.CompanyId == companyId && s.DeletedAt == null, cancellationToken);
 
-        int maxJobs = plan switch
+        // Chống replay: cổng thanh toán retry webhook, mỗi lần retry không được cộng thêm tháng.
+        // OrderId chứa timestamp tăng dần, nên mọi đơn cũ hơn hoặc bằng đơn đã xử lý gần nhất đều bị bỏ qua.
+        if (sub?.LastPaymentOrderId is { } lastOrderId)
         {
-            SubscriptionPlan.PRO => 15,
-            SubscriptionPlan.BUSINESS => 50,
-            SubscriptionPlan.ENTERPRISE => 9999,
-            _ => 3
-        };
+            var lastParts = lastOrderId.Split('_');
+            if (lastOrderId == req.OrderId
+                || (lastParts.Length >= 5 && long.TryParse(lastParts[3], out var lastTimestamp) && orderTimestamp <= lastTimestamp))
+            {
+                logger.LogWarning("Duplicate/replayed payment webhook ignored: OrderId={OrderId}", req.OrderId);
+                return true;
+            }
+        }
 
-        int maxCv = plan switch
-        {
-            SubscriptionPlan.PRO => 100,
-            SubscriptionPlan.BUSINESS => 500,
-            SubscriptionPlan.ENTERPRISE => 2500,
-            _ => 10
-        };
-
-        int maxRecruiters = plan switch
-        {
-            SubscriptionPlan.PRO => 5,
-            SubscriptionPlan.BUSINESS => 15,
-            SubscriptionPlan.ENTERPRISE => 50,
-            _ => 1
-        };
-
-        bool ai = plan != SubscriptionPlan.FREE;
+        int maxJobs = limits.MaxJobs, maxCv = limits.MaxCvViews, maxRecruiters = limits.MaxRecruiters;
+        bool ai = limits.AiScreening;
 
         if (sub == null)
         {
@@ -120,8 +124,9 @@ public class HandlePaymentWebhookCommandHandler(
                 MaxCvViews = maxCv,
                 MaxRecruiters = maxRecruiters,
                 AiScreening = ai,
-                StartDate = DateTime.UtcNow,
-                EndDate = DateTime.UtcNow.AddMonths(1)
+                StartDate = DateTime.Now,
+                EndDate = DateTime.Now.AddMonths(months),
+                LastPaymentOrderId = req.OrderId
             };
             context.CompanySubscriptions.Add(sub);
         }
@@ -133,8 +138,9 @@ public class HandlePaymentWebhookCommandHandler(
             sub.MaxRecruiters = maxRecruiters;
             sub.AiScreening = ai;
 
-            var baseDate = sub.EndDate > DateTime.UtcNow ? sub.EndDate : DateTime.UtcNow;
-            sub.EndDate = baseDate.AddMonths(1);
+            var baseDate = sub.EndDate > DateTime.Now ? sub.EndDate : DateTime.Now;
+            sub.EndDate = baseDate.AddMonths(months);
+            sub.LastPaymentOrderId = req.OrderId;
         }
 
         await context.SaveChangesAsync(cancellationToken);
@@ -167,4 +173,7 @@ public class HandlePaymentWebhookCommandHandler(
 
         return true;
     }
+
+    private static bool FixedTimeEquals(string a, string b) =>
+        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 }

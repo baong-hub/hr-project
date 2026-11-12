@@ -14,7 +14,7 @@ public class Article : BaseEntity
     public int? AuthorId { get; set; }
     public string AuthorName { get; set; } = "Ban Biên Tập HR";
     public bool IsPublished { get; set; } = true;
-    public DateTime? PublishedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? PublishedAt { get; set; } = DateTime.Now;
     public int ViewCount { get; set; } = 0;
     public int ReadingTimeMinutes { get; set; } = 5;
     public string? SeoTitle { get; set; }

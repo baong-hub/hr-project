@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Exceptions;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Domain.Entities;
 using MediatR;
@@ -15,7 +16,8 @@ public record EvaluateApplicationAiCommand(int ApplicationId) : IRequest<Applica
 
 public class EvaluateApplicationAiCommandHandler(
     IApplicationDbContext context,
-    IAiService aiService) : IRequestHandler<EvaluateApplicationAiCommand, ApplicationDto>
+    IAiService aiService,
+    ICurrentUserService currentUserService) : IRequestHandler<EvaluateApplicationAiCommand, ApplicationDto>
 {
     public async Task<ApplicationDto> Handle(EvaluateApplicationAiCommand request, CancellationToken cancellationToken)
     {
@@ -27,9 +29,15 @@ public class EvaluateApplicationAiCommandHandler(
             .Include(a => a.CandidateCv)
             .FirstOrDefaultAsync(a => a.Id == request.ApplicationId, cancellationToken);
 
-        if (application == null)
+        // Chỉ NTD của công ty đăng tin (hoặc Admin) được chạy AI đánh giá hồ sơ này
+        if (application == null || !await context.IsCompanyRecruiterAsync(currentUserService, application.Job.CompanyId, cancellationToken))
         {
             throw new NotFoundException("APPLICATION_NOT_FOUND", "Không tìm thấy hồ sơ ứng tuyển.");
+        }
+
+        if (!currentUserService.IsAdmin)
+        {
+            await context.EnsureAiScreeningAsync(application.Job.CompanyId, cancellationToken);
         }
 
         // Gọi AI Service để phân tích CV ứng viên so với Job Description
@@ -39,7 +47,7 @@ public class EvaluateApplicationAiCommandHandler(
         application.AiSummary = fitResult.Summary;
         application.AiStrengthsJson = JsonSerializer.Serialize(fitResult.Strengths ?? new List<string>());
         application.AiGapsJson = JsonSerializer.Serialize(fitResult.MissingSkills ?? new List<string>());
-        application.AiEvaluatedAt = DateTime.UtcNow;
+        application.AiEvaluatedAt = DateTime.Now;
 
         await context.SaveChangesAsync(cancellationToken);
 

@@ -2,10 +2,12 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Exceptions;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Application.JobOffers.Dtos;
 using HR.Domain.Entities;
 using HR.Domain.Enums;
+using HR.Domain.Rules;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -47,7 +49,8 @@ public class CreateJobOfferCommandHandler(
                 .ThenInclude(c => c.User)
             .FirstOrDefaultAsync(a => a.Id == req.ApplicationId, cancellationToken);
 
-        if (application == null)
+        // Chỉ NTD của công ty đăng tin (hoặc Admin) được gửi offer cho hồ sơ này
+        if (application == null || !await context.IsCompanyRecruiterAsync(currentUserService, application.Job.CompanyId, cancellationToken))
         {
             throw new NotFoundException("APPLICATION_NOT_FOUND", "Hồ sơ ứng tuyển không tồn tại.");
         }
@@ -56,11 +59,17 @@ public class CreateJobOfferCommandHandler(
         var employer = await context.Employers
             .FirstOrDefaultAsync(e => e.UserId == employerUserId, cancellationToken);
 
-        var employerId = employer?.Id ?? 1;
+        // Admin gửi offer thay mặt: ghi nhận cho NTD sở hữu tin (không gán bừa employer #1)
+        var employerId = employer?.Id ?? application.Job.EmployerId;
 
-        // Huỷ bỏ các offer PENDING trước đó của application này nếu có
+        if (!ApplicationStatusRules.CanTransition(application.Status, ApplicationStatus.OFFER))
+        {
+            throw new BadRequestException("APPLICATION_STATUS_FINAL", $"Hồ sơ đang ở trạng thái {application.Status}, không thể gửi thư mời nhận việc.");
+        }
+
+        // Huỷ bỏ các offer còn hiệu lực (PENDING / NEGOTIATING) trước đó: không để 2 offer cùng chấp nhận được
         var existingPendingOffers = await context.JobOffers
-            .Where(o => o.ApplicationId == application.Id && o.Status == JobOfferStatus.PENDING)
+            .Where(o => o.ApplicationId == application.Id && (o.Status == JobOfferStatus.PENDING || o.Status == JobOfferStatus.NEGOTIATING))
             .ToListAsync(cancellationToken);
 
         foreach (var oldOffer in existingPendingOffers)
@@ -144,7 +153,7 @@ public class CreateJobOfferCommandHandler(
                 offer.WorkLocation,
                 offer.Benefits,
                 offer.OfferLetterFileUrl,
-                cancellationToken);
+                CancellationToken.None); // chạy nền: không hủy theo request
         }
 
         var candidatePhone = application.Candidate.User?.Phone ?? application.Candidate.User?.PhoneNumber;

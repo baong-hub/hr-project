@@ -38,6 +38,7 @@ public static class DependencyInjection
             {
                 var builder = new MySqlConnector.MySqlConnectionStringBuilder(defaultConnectionString);
                 builder.Database = dbName;
+                builder.CharacterSet = "utf8mb4";
                 finalConnectionString = builder.ConnectionString;
             }
             catch { }
@@ -57,7 +58,10 @@ public static class DependencyInjection
         services.AddScoped<IOrganizationService, HR.Infrastructure.Services.OrganizationService>();
         services.AddScoped<IActivityLogService, HR.Infrastructure.Services.ActivityLogService>();
         services.AddScoped<ISettingService, HR.Infrastructure.Services.SettingService>();
+        services.AddScoped<IIntegrationSettings, HR.Infrastructure.Services.IntegrationSettings>();
         services.AddScoped<IEmailService, HR.Infrastructure.Services.EmailService>();
+        services.AddScoped<IInterviewReminderService, HR.Infrastructure.Services.InterviewReminderService>();
+        services.AddScoped<IJobExpiryService, HR.Infrastructure.Services.JobExpiryService>();
         services.AddScoped<IZaloZnsService, HR.Infrastructure.Services.ZaloZnsService>();
         services.AddScoped<IFraudScannerService, HR.Infrastructure.Services.FraudScannerService>();
         services.AddScoped<IAiService, HR.Infrastructure.Services.GeminiAiService>();
@@ -71,12 +75,7 @@ public static class DependencyInjection
         services.AddTransient<IPasswordHasher, HR.Infrastructure.Services.PasswordHasher>();
 
         var jwtSection = configuration.GetSection("Jwt");
-        var secretKey = jwtSection["Key"] ?? configuration["JWT_KEY"];
-        if (string.IsNullOrWhiteSpace(secretKey) || secretKey.Contains("REDACTED"))
-        {
-            secretKey = configuration["JWT_KEY"] ?? "hr_portal_development_jwt_secret_key_minimum_256_bits_for_hmac_sha256!";
-        }
-        var key = Encoding.ASCII.GetBytes(secretKey);
+        var key = HR.Infrastructure.Security.JwtKeyProvider.GetSigningKey(configuration);
 
         services.AddAuthentication(x =>
         {
@@ -130,6 +129,7 @@ public static class DependencyInjection
         // Infrastructure APIs
         services.AddTransient<IWebHostEnvironmentAccessor, HR.Infrastructure.Services.WebHostEnvironmentAccessor>();
         services.AddSingleton<IEncryptionService, HR.Infrastructure.Security.EncryptionService>();
+        services.AddSingleton<IUrlSigner, HR.Infrastructure.Security.UrlSigner>();
         services.AddSingleton<IUserPresenceService, HR.Infrastructure.Services.UserPresenceService>();
         services.AddSingleton<ISessionValidationService, HR.Infrastructure.Services.SessionValidationService>();
 

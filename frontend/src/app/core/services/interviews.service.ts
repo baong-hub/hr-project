@@ -40,8 +40,9 @@ export interface InterviewEvaluation {
 }
 
 export const interviewsService = {
-  getInterviews: (params?: { page?: number; pageSize?: number; status?: string; search?: string }) => 
-    api.get('/interviews', { params }),
+  // API nhận trạng thái qua khóa `filter[status]` (giá trị enum, VD: INTERVIEW_SCHEDULED)
+  getInterviews: ({ status, ...rest }: { page?: number; pageSize?: number; status?: string; search?: string; sort?: string } = {}) =>
+    api.get('/interviews', { params: { ...rest, ...(status ? { 'filter[status]': status } : {}) } }),
   getInterviewById: (id: number) => 
     api.get(`/interviews/${id}`),
   createInterview: (data: CreateInterviewPayload) => {
@@ -72,4 +73,7 @@ export const interviewsService = {
     api.get(`/interviews/${interviewId}/evaluations`),
   submitEvaluation: (interviewId: number, data: CreateInterviewEvaluationPayload) =>
     api.post(`/interviews/${interviewId}/evaluations`, data),
+  // Trả về icsUrl có token ký số: link .ics tải được không cần header Authorization
+  getCalendarSync: (interviewId: number) =>
+    api.get(`/interviews/${interviewId}/calendar-sync`),
 };

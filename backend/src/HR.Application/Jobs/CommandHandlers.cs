@@ -22,11 +22,19 @@ public class UpdateJobCommandHandler(IApplicationDbContext context, ICurrentUser
         // Authorization check: only job owner or super admin can edit
         var userId = currentUserService.UserId;
         var employer = await context.Employers.FirstOrDefaultAsync(e => e.UserId == userId, cancellationToken);
-        var isAdmin = currentUserService.Username == "admin";
+        var isAdmin = currentUserService.IsAdmin; // Username là email -> so "admin" không bao giờ đúng
 
         if (!isAdmin && (employer == null || job.EmployerId != employer.Id))
         {
             throw new ForbiddenException("JOB_FORBIDDEN_MODIFICATION", "Bạn không có quyền sửa tin tuyển dụng này.");
+        }
+
+        // Đổi nội dung tin đã duyệt -> phải duyệt lại (chống đăng nội dung sạch rồi sửa thành tin lừa đảo)
+        var contentChanged = job.Title != request.Title || job.Description != request.Description || job.Requirements != request.Requirements;
+        if (!isAdmin && contentChanged && job.Status == HR.Domain.Enums.JobStatus.PUBLISHED)
+        {
+            job.Status = HR.Domain.Enums.JobStatus.PENDING_REVIEW;
+            job.ModerationStatus = "PENDING_REVIEW";
         }
 
         job.Title = request.Title;
@@ -91,14 +99,23 @@ public class DeleteJobCommandHandler(IApplicationDbContext context, ICurrentUser
 
         var userId = currentUserService.UserId;
         var employer = await context.Employers.FirstOrDefaultAsync(e => e.UserId == userId, cancellationToken);
-        var isAdmin = currentUserService.Username == "admin";
+        var isAdmin = currentUserService.IsAdmin; // Username là email -> so "admin" không bao giờ đúng
 
         if (!isAdmin && (employer == null || job.EmployerId != employer.Id))
         {
             throw new ForbiddenException("JOB_FORBIDDEN_MODIFICATION", "Bạn không có quyền xóa tin tuyển dụng này.");
         }
 
-        context.Jobs.Remove(job);
+        // Không xóa cứng: DB cascade sẽ xóa luôn toàn bộ hồ sơ ứng tuyển, bài test, đánh giá phỏng vấn của tin này
+        if (await context.Applications.AnyAsync(a => a.JobId == job.Id, cancellationToken))
+        {
+            throw new BadRequestException("JOB_HAS_APPLICATIONS",
+                "Tin tuyển dụng đã có hồ sơ ứng tuyển nên không thể xóa. Hãy chuyển tin sang trạng thái Đóng (CLOSED).");
+        }
+
+        job.Status = HR.Domain.Enums.JobStatus.CLOSED;
+        job.DeletedAt = DateTime.Now;
+        job.DeletedBy = userId;
         await context.SaveChangesAsync(cancellationToken);
         return true;
     }

@@ -25,7 +25,7 @@ public class SitemapController(ApplicationDbContext context, IConfiguration conf
 
         var jobs = await context.Jobs
             .AsNoTracking()
-            .Where(j => j.Status == JobStatus.PUBLISHED && j.DeletedAt == null && j.ExpiredAt > DateTime.UtcNow)
+            .Where(j => j.Status == JobStatus.PUBLISHED && j.DeletedAt == null && j.ExpiredAt > DateTime.Now)
             .OrderByDescending(j => j.CreatedAt)
             .Take(1000)
             .Select(j => new { j.Id, j.UpdatedAt, j.CreatedAt })

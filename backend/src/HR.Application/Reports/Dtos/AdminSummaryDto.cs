@@ -12,5 +12,6 @@ public record AdminSummaryDto(
     int JobsTrendPercentage,
     int ApplicationsTrendPercentage,
     string JobsTrendLabel,
-    string ApplicationsTrendLabel
+    string ApplicationsTrendLabel,
+    int TotalJobsAllTime = 0 // tổng tin hiện có (mẫu số của tỷ lệ tin đang hoạt động)
 );

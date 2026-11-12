@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Pencil, Trash2, X, Check, Sparkles, ExternalLink, Star } from 'lucide-react';
 import { jobsService } from '../../../core/services/jobs.service';
 import { toast } from '../../../core/services/toast.service';
+import { authService } from '../../../core/services/auth.service';
 import type { JobDto, JobStatus } from '../../../core/models/job.model';
 import { StatusBadge } from '../../../shared/components/status-badge/StatusBadge';
 import { PromoteJobModal } from '../components/PromoteJobModal';
@@ -16,64 +17,91 @@ export const EmployerJobListPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Filters
-  const [keyword, setKeyword] = useState('');
-  const [status, setStatus] = useState('');
+  // Bộ lọc đã áp dụng nằm trên URL (?q=&status=&page=&size=): reload / quay lại / chia sẻ link giữ nguyên
+  const [searchParams, setSearchParams] = useSearchParams();
+  const appliedKeyword = (searchParams.get('q') || '').trim();
+  const status = searchParams.get('status') || '';
+  const page = Math.max(1, Number(searchParams.get('page')) || 1);
+  const pageSize = [10, 50, 100].includes(Number(searchParams.get('size'))) ? Number(searchParams.get('size')) : 10;
 
-  // Pagination
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  // Ô nhập từ khóa (chỉ áp dụng khi bấm Tìm kiếm / Enter)
+  const [keyword, setKeyword] = useState(appliedKeyword);
+  useEffect(() => {
+    setKeyword(appliedKeyword);
+  }, [appliedKeyword]);
+
   const [totalItems, setTotalItems] = useState(0);
+
+  const updateParams = (changes: Record<string, string | number | null>) => {
+    const next = new URLSearchParams(searchParams);
+    Object.entries(changes).forEach(([k, v]) => {
+      if (v === null || v === '' || (k === 'page' && Number(v) <= 1)) next.delete(k);
+      else next.set(k, String(v));
+    });
+    setSearchParams(next);
+  };
+  const setPage = (p: number | ((prev: number) => number)) =>
+    updateParams({ page: typeof p === 'function' ? p(page) : p });
 
   // Promotion Add-on
   const [promotingJob, setPromotingJob] = useState<JobDto | null>(null);
   const [isPromoteModalOpen, setIsPromoteModalOpen] = useState(false);
 
-  const fetchJobs = async (overrideParams?: { keyword?: string; status?: string }) => {
+  // Đánh số request: response cũ về sau không được đè kết quả của bộ lọc mới
+  const fetchSeqRef = useRef(0);
+  const fetchJobs = async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      const kw = overrideParams?.keyword !== undefined ? overrideParams.keyword : keyword;
-      const st = overrideParams?.status !== undefined ? overrideParams.status : status;
-
-      const params: any = {
-        page,
-        pageSize,
-      };
-      if (kw) params.search = kw.trim();
-      if (st) params.status = st;
+      const params: Record<string, any> = { page, pageSize };
+      if (appliedKeyword) params.search = appliedKeyword;
+      if (status) params.status = status;
 
       const res = await jobsService.getJobs(params);
+      if (seq !== fetchSeqRef.current) return;
       if (res.data?.success && res.data.data) {
-        setJobs(res.data.data.items || []);
-        setTotalItems(res.data.data.meta?.total || 0);
+        const items = res.data.data.items || [];
+        const total = res.data.data.meta?.total || 0;
+        // Trang hiện tại vượt quá số trang (vd. vừa xóa tin cuối trang) -> lùi về trang cuối còn dữ liệu
+        if (items.length === 0 && total > 0 && page > 1) {
+          setPage(Math.max(1, Math.ceil(total / pageSize)));
+          return;
+        }
+        setJobs(items);
+        setTotalItems(total);
       } else {
         setError(res.data?.error?.message || 'Lỗi khi tải danh sách tin tuyển dụng.');
       }
     } catch (err) {
       console.error(err);
-      setError('Lỗi kết nối hệ thống. Vui lòng thử lại sau.');
+      if (seq === fetchSeqRef.current) setError('Lỗi kết nối hệ thống. Vui lòng thử lại sau.');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchJobs();
-  }, [page, pageSize, status]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, pageSize, status, appliedKeyword]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    setPage(1);
-    fetchJobs();
+    const kw = keyword.trim();
+    if (kw === appliedKeyword && page === 1) {
+      fetchJobs(); // cùng điều kiện: vẫn tải lại theo ý người dùng
+      return;
+    }
+    updateParams({ q: kw, page: 1 });
   };
 
   const handleClearFilters = () => {
     setKeyword('');
-    setStatus('');
-    setPage(1);
-    fetchJobs({ keyword: '', status: '' });
+    updateParams({ q: null, status: null, page: 1 });
   };
+
+  const hasActiveFilters = Boolean(appliedKeyword || status);
 
   const handleDelete = async (id: number, title: string) => {
     const confirmed = window.confirm(`Bạn có chắc chắn muốn xóa bài đăng [${title}]? Hành động này không thể hoàn tác.`);
@@ -150,7 +178,8 @@ export const EmployerJobListPage: React.FC = () => {
           <button 
             type="button" 
             onClick={() => {
-              const compId = jobs[0]?.companyId || 1;
+              const compId = authService.getUser()?.companyId ?? jobs[0]?.companyId; // không rơi về công ty #1 của người khác
+              if (!compId) { toast.info('Tài khoản chưa được liên kết với doanh nghiệp.'); return; }
               navigate(`/companies/${compId}/careers`);
             }} 
             className={styles.btnSecondaryAction}
@@ -203,7 +232,8 @@ export const EmployerJobListPage: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              const compId = jobs[0]?.companyId || 1;
+              const compId = authService.getUser()?.companyId ?? jobs[0]?.companyId; // không rơi về công ty #1 của người khác
+              if (!compId) { toast.info('Tài khoản chưa được liên kết với doanh nghiệp.'); return; }
               navigate(`/companies/${compId}/careers`);
             }}
             className={styles.btnSecondaryAction}
@@ -222,7 +252,7 @@ export const EmployerJobListPage: React.FC = () => {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
-          <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+          <select value={status} onChange={(e) => updateParams({ status: e.target.value, page: 1 })}>
             <option value="">Tất cả trạng thái</option>
             <option value="DRAFT">Nháp</option>
             <option value="PENDING_REVIEW">Chờ duyệt</option>
@@ -254,7 +284,11 @@ export const EmployerJobListPage: React.FC = () => {
         </div>
       ) : jobs.length === 0 ? (
         <div className={styles.tableCard}>
-          <div className={`${styles.statusMessage} ${styles.muted}`}>Doanh nghiệp của bạn chưa đăng tin tuyển dụng nào.</div>
+          <div className={`${styles.statusMessage} ${styles.muted}`}>
+            {hasActiveFilters
+              ? 'Không có tin tuyển dụng nào khớp bộ lọc. Hãy đổi từ khóa / trạng thái hoặc bấm "Xóa bộ lọc".'
+              : 'Doanh nghiệp của bạn chưa đăng tin tuyển dụng nào.'}
+          </div>
         </div>
       ) : (
         <div className={styles.tableCard}>
@@ -292,7 +326,7 @@ export const EmployerJobListPage: React.FC = () => {
                           <Star size={14} fill={job.isFeatured ? 'currentColor' : 'none'} />
                         </button>
                         <button
-                          onClick={() => navigate(`/companies/${job.companyId || 1}/careers`)}
+                          onClick={() => navigate(`/companies/${job.companyId}/careers`)}
                           className={`${styles.actionBtn} ${styles.actionBtnCareers}`}
                           title="Xem Cổng tuyển dụng thương hiệu (Careers Portal)"
                         >
@@ -370,10 +404,7 @@ export const EmployerJobListPage: React.FC = () => {
               Xem{' '}
               <select
                 value={pageSize}
-                onChange={(e) => {
-                  setPageSize(Number(e.target.value));
-                  setPage(1);
-                }}
+                onChange={(e) => updateParams({ size: Number(e.target.value) === 10 ? null : e.target.value, page: 1 })}
                 className={styles.pageSizeSelect}
               >
                 <option value={10}>10</option>

@@ -20,6 +20,7 @@ import type { JobDto } from '../../../core/models/job.model';
 import { JobCard } from '../../../shared/components/cards/JobCard';
 import { SeoHead } from '../../../shared/components/SeoHead';
 import styles from './CompanyDetailPage.module.scss';
+import { LogoImage } from '../../../shared/ui/LogoImage/LogoImage';
 
 export const CompanyDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -38,6 +39,8 @@ export const CompanyDetailPage: React.FC = () => {
   const [followLoading, setFollowLoading] = useState(false);
 
   const isAuthenticated = authService.isAuthenticated();
+  // Theo dõi công ty là tính năng của ứng viên (NTD / Admin bấm sẽ bị từ chối): khách vẫn thấy để được mời đăng nhập
+  const canFollow = !isAuthenticated || authService.getUser()?.role === 'CANDIDATE';
 
   useEffect(() => {
     if (!companyId) return;
@@ -55,14 +58,10 @@ export const CompanyDetailPage: React.FC = () => {
 
           // Fetch jobs for this company
           try {
-            const jobsRes = await jobsService.getJobs({ page: 1, pageSize: 50 });
+            // Lọc theo công ty ở server (trước đây lọc trên 50 tin đầu toàn hệ thống -> thiếu tin)
+            const jobsRes = await jobsService.getJobs({ page: 1, pageSize: 100, companyId, view: 'public' });
             if (jobsRes.data?.success && jobsRes.data.data?.items) {
-              const matchedJobs = jobsRes.data.data.items.filter(
-                (j: JobDto) =>
-                  j.companyId === companyId ||
-                  (j.companyName || '').toLowerCase() === (compData.name || '').toLowerCase()
-              );
-              setJobs(matchedJobs);
+              setJobs(jobsRes.data.data.items as JobDto[]);
             }
           } catch (jobErr) {
             console.error('Failed to load company jobs', jobErr);
@@ -186,11 +185,8 @@ export const CompanyDetailPage: React.FC = () => {
       <section className={styles.headerProfileCard} aria-label="Thông tin công ty">
         <div className={styles.profileLeft}>
           <div className={styles.companyLogo}>
-            {company.logoUrl ? (
-              <img src={company.logoUrl} alt={company.name} />
-            ) : (
-              <span className={styles.logoInitial}>{initial}</span>
-            )}
+            <LogoImage src={company.logoUrl} alt={company.name}
+              fallback={<span className={styles.logoInitial}>{initial}</span>} />
           </div>
 
           <div className={styles.profileInfo}>
@@ -233,6 +229,7 @@ export const CompanyDetailPage: React.FC = () => {
         </div>
 
         <div className={styles.profileActions}>
+          {canFollow && (
           <button
             type="button"
             className={`${styles.followBtn} ${isFollowing ? styles.following : ''}`}
@@ -243,6 +240,7 @@ export const CompanyDetailPage: React.FC = () => {
             <span>{isFollowing ? 'Đang theo dõi' : 'Theo dõi'}</span>
             {followersCount > 0 && <span>({followersCount})</span>}
           </button>
+          )}
 
           <Link to={`/companies/${company.id}/careers`} className={styles.careersBtn}>
             <span>Cổng tuyển dụng (Careers)</span>

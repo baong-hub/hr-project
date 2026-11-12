@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { masterDataService, type MasterDataItem } from '../../services/master-data.service';
+import { normalizeText } from '../../../../core/services/meta.service';
 import { Database, Plus, Pencil, Trash2, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import styles from './MasterDataPage.module.scss';
@@ -50,9 +51,11 @@ export const MasterDataPage = () => {
   useEffect(() => { fetchData(); }, []);
 
   const filtered = useMemo(() => {
+    // Không phân biệt hoa/thường, có/không dấu; bỏ khoảng trắng thừa
+    const term = normalizeText(search);
     return items
       .filter(i => i.type === activeType)
-      .filter(i => !search || i.name.toLowerCase().includes(search.toLowerCase()) || i.code.toLowerCase().includes(search.toLowerCase()));
+      .filter(i => !term || normalizeText(i.name).includes(term) || normalizeText(i.code).includes(term));
   }, [items, activeType, search]);
 
   const openAdd = () => {

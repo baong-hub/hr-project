@@ -24,7 +24,7 @@ public class JobsController(IMediator mediator) : ControllerBase
 {
     [HttpGet]
     [AllowAnonymous]
-    [ResponseCache(Duration = 30, VaryByQueryKeys = new[] { "*" })]
+    [ResponseCache(Duration = 30, VaryByQueryKeys = new[] { "*" }, VaryByHeader = "Authorization")] // nội dung khác nhau giữa khách và người đã đăng nhập
     public async Task<IActionResult> GetAll([FromQuery] GetJobsQuery query)
     {
         var result = await mediator.Send(query);
@@ -33,7 +33,8 @@ public class JobsController(IMediator mediator) : ControllerBase
 
     [HttpGet("facets")]
     [AllowAnonymous]
-    [ResponseCache(Duration = 30)]
+    // VaryByQueryKeys bắt buộc: thiếu nó ResponseCaching trả cùng một facet cho mọi bộ lọc trong 30 giây
+    [ResponseCache(Duration = 30, VaryByQueryKeys = new[] { "*" }, VaryByHeader = "Authorization")]
     public async Task<IActionResult> GetFacets([FromQuery] HR.Application.Jobs.Queries.GetJobFacets.GetJobFacetsQuery query)
     {
         var result = await mediator.Send(query);
@@ -149,7 +150,7 @@ public class JobsController(IMediator mediator) : ControllerBase
     /// Dashboard kiểm duyệt & phòng chống gian lận dành cho Quản trị viên
     /// </summary>
     [HttpGet("moderation-dashboard")]
-    [RequirePermission("job:moderate", "job:manage", "user-role:view")]
+    [RequirePermission("job:moderate", "user-role:view")] // Kiểm duyệt toàn nền tảng: Admin, không phải NTD
     public async Task<IActionResult> GetModerationDashboard()
     {
         var result = await mediator.Send(new HR.Application.Jobs.Queries.GetFraudModerationDashboard.GetFraudModerationDashboardQuery());
@@ -160,7 +161,7 @@ public class JobsController(IMediator mediator) : ControllerBase
     /// Kiểm duyệt tin tuyển dụng (Duyệt, Khoá vi phạm, Đánh dấu rủi ro)
     /// </summary>
     [HttpPost("{id:int}/moderate")]
-    [RequirePermission("job:moderate", "job:manage", "user-role:manage")]
+    [RequirePermission("job:moderate", "user-role:manage")] // Kiểm duyệt toàn nền tảng: Admin, không phải NTD
     public async Task<IActionResult> ModerateJob(int id, [FromBody] HR.Application.Jobs.Commands.ModerateJob.ModerateJobRequest request)
     {
         var result = await mediator.Send(new HR.Application.Jobs.Commands.ModerateJob.ModerateJobCommand(id, request));

@@ -21,7 +21,7 @@ const PrivacyPolicyPage = React.lazy(() => import('./features/public/PrivacyPoli
 const TermsOfServicePage = React.lazy(() => import('./features/public/TermsOfServicePage').then(m => ({ default: m.TermsOfServicePage })));
 
 // HR Marketplace Public & Mixed Pages
-import { JobsDispatcherPage } from './features/jobs/pages/JobsDispatcherPage';
+const JobsDispatcherPage = React.lazy(() => import('./features/jobs/pages/JobsDispatcherPage').then(m => ({ default: m.JobsDispatcherPage })));
 const JobDetailPage = React.lazy(() => import('./features/jobs/pages/JobDetailPage').then(m => ({ default: m.JobDetailPage })));
 const CompanyListPage = React.lazy(() => import('./features/companies/pages/CompanyListPage').then(m => ({ default: m.CompanyListPage })));
 const CompanyDetailPage = React.lazy(() => import('./features/companies/pages/CompanyDetailPage').then(m => ({ default: m.CompanyDetailPage })));
@@ -36,7 +36,7 @@ const SalaryInsightsPage = React.lazy(() => import('./features/salary/pages/Sala
 const EmployerJobListPage = React.lazy(() => import('./features/jobs/pages/EmployerJobListPage').then(m => ({ default: m.EmployerJobListPage })));
 const JobFormPage = React.lazy(() => import('./features/jobs/pages/JobFormPage').then(m => ({ default: m.JobFormPage })));
 const CandidateAppHistoryPage = React.lazy(() => import('./features/applications/pages/CandidateAppHistoryPage').then(m => ({ default: m.CandidateAppHistoryPage })));
-import { EmployerAppManagePage } from './features/applications/pages/EmployerAppManagePage';
+const EmployerAppManagePage = React.lazy(() => import('./features/applications/pages/EmployerAppManagePage').then(m => ({ default: m.EmployerAppManagePage })));
 const CandidateAssessmentPage = React.lazy(() => import('./features/applications/pages/CandidateAssessmentPage').then(m => ({ default: m.CandidateAssessmentPage })));
 const EmployerAssessmentsPage = React.lazy(() => import('./features/applications/pages/EmployerAssessmentsPage').then(m => ({ default: m.EmployerAssessmentsPage })));
 const CompanyEditPage = React.lazy(() => import('./features/companies/pages/CompanyEditPage').then(m => ({ default: m.CompanyEditPage })));
@@ -47,8 +47,9 @@ const EmployerCandidateSearchPage = React.lazy(() => import('./features/cvs/page
 const NotificationsPage = React.lazy(() => import('./features/notifications/pages/NotificationsPage').then(m => ({ default: m.NotificationsPage })));
 const EmployerDashboardPage = React.lazy(() => import('./features/reports/pages/EmployerDashboardPage').then(m => ({ default: m.EmployerDashboardPage })));
 const AdminDashboardPage = React.lazy(() => import('./features/reports/pages/AdminDashboardPage').then(m => ({ default: m.AdminDashboardPage })));
-import { CvsPage } from './features/cvs/pages/CvsPage';
-import { InterviewsPage } from './features/interviews/pages/InterviewsPage';
+// CvsPage kéo theo jspdf + html2canvas: bắt buộc lazy để không nằm trong bundle chính
+const CvsPage = React.lazy(() => import('./features/cvs/pages/CvsPage').then(m => ({ default: m.CvsPage })));
+const InterviewsPage = React.lazy(() => import('./features/interviews/pages/InterviewsPage').then(m => ({ default: m.InterviewsPage })));
 
 const ApplicationsPage = React.lazy(() => import('./features/applications/pages/ApplicationsPage').then(m => ({ default: m.ApplicationsPage })));
 const UserManagementPage = React.lazy(() => import('./features/user-management/pages/UserManagementPage/UserManagementPage').then(m => ({ default: m.UserManagementPage })));
@@ -114,7 +115,8 @@ const GuestRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [searchParams] = useSearchParams();
   if (isAuthenticated) {
     const redirectUrl = searchParams.get('redirect');
-    if (redirectUrl && redirectUrl.startsWith('/') && !redirectUrl.startsWith('/auth/')) {
+    // Chỉ đường dẫn nội bộ: "/x" hợp lệ, "//evil.com" hoặc "/\evil.com" (protocol-relative) bị chặn
+    if (redirectUrl && /^\/(?![/\\])/.test(redirectUrl) && !redirectUrl.startsWith('/auth/')) {
       return <Navigate to={redirectUrl} replace />;
     }
 
@@ -162,13 +164,15 @@ const PermissionRoute: React.FC<{ code: string; children: React.ReactNode }> = (
     'applications:view': ['applications:view', 'job:apply'],
     'job:manage': ['jobs:create', 'jobs:update', 'jobs:view', 'job:manage'],
     'job:post': ['jobs:create', 'job:post'],
+    // Kiểm duyệt toàn nền tảng (khớp API /jobs/moderation-dashboard): chỉ Admin
+    'job:moderate': ['job:moderate', 'user-role:view'],
     'cv:search': ['cvs:view', 'cv:search'],
     'company:update': ['companies:update', 'companies:view', 'company:update'],
     'notification:view': ['notifications:view', 'notification:view'],
     'notifications:view': ['notifications:view', 'notification:view'],
     'report:view': ['reports:view', 'report:view'],
     'reports:view': ['reports:view', 'report:view'],
-    'report:view_all': ['reports:view', 'report:view_all'],
+    'report:view_all': ['report:view_all', 'reports:view_all'], // báo cáo toàn hệ thống: không mở cho quyền reports:view của NTD
     'user-role:view': ['user-role:view', 'user-role:manage'],
     'user:view': ['user:view', 'user:manage', 'module:user'],
     'system:view': ['system:view', 'system:manage', 'module:system-setting', 'system-setting:view'],
@@ -376,7 +380,9 @@ export const AppRoutes: React.FC = () => {
         } />
         <Route path="employer/applications" element={
           <PermissionRoute code="job:manage">
-            <EmployerAppManagePage />
+            <React.Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--color-text-muted)' }}>Đang tải...</div>}>
+              <EmployerAppManagePage />
+            </React.Suspense>
           </PermissionRoute>
         } />
         <Route path="applications" element={
@@ -464,7 +470,11 @@ export const AppRoutes: React.FC = () => {
         } />
 
         {/* Phỏng Vấn, Tin Nhắn, Thông Báo & Hồ Sơ Cá Nhân */}
-        <Route path="interviews" element={<InterviewsPage />} />
+        <Route path="interviews" element={
+          <React.Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--color-text-muted)' }}>Đang tải...</div>}>
+            <InterviewsPage />
+          </React.Suspense>
+        } />
         <Route path="notifications" element={
           <PermissionRoute code="notification:view">
             <React.Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--color-text-muted)' }}>Đang tải...</div>}>
@@ -504,7 +514,7 @@ export const AppRoutes: React.FC = () => {
 
         {/* Quản Trị Hệ Thống */}
         <Route path="admin/moderation" element={
-          <PermissionRoute code="job:manage">
+          <PermissionRoute code="job:moderate">
             <React.Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--color-text-muted)' }}>Đang tải trung tâm kiểm duyệt...</div>}>
               <FraudModerationPage />
             </React.Suspense>

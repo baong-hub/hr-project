@@ -38,7 +38,9 @@ const normalizePermissions = (permissions: string[]) => {
     mapped.push('notification:view');
   }
   if (permissions.includes('reports:view')) {
-    mapped.push('report:view', 'report:view_all');
+    // Chỉ quyền xem báo cáo của doanh nghiệp mình. KHÔNG suy ra report:view_all (báo cáo toàn hệ thống – chỉ Admin):
+    // trước đây mọi NTD bị coi là Admin => /reports mở trang quản trị và API trả 403
+    mapped.push('report:view');
   }
   if (permissions.includes('user-role:view') || permissions.includes('user-role:manage')) {
     mapped.push('user-role:view');
@@ -47,7 +49,7 @@ const normalizePermissions = (permissions: string[]) => {
   return Array.from(new Set(mapped));
 };
 
-const normalizeUser = (user: any) => {
+export const normalizeUser = (user: any) => {
   if (!user) return user;
   
   if (!user.roles) {
@@ -209,8 +211,16 @@ export const authService = {
   getRefreshToken: () => localStorage.getItem('refreshToken'),
 
   getUser: () => {
-    const user = localStorage.getItem('user');
-    return user ? JSON.parse(user) : null;
+    const raw = localStorage.getItem('user');
+    if (!raw) return null;
+    const user = JSON.parse(raw);
+    // Phiên đăng nhập cũ đã lưu quyền suy ra sai 'report:view_all' cho NTD: gỡ đi để không phải đăng nhập lại
+    // (báo cáo toàn hệ thống chỉ dành cho Super Admin; không vai trò nào khác có quyền này trong DB)
+    if (Array.isArray(user?.permissions) && user.permissions.includes('report:view_all')
+        && !(user.roles ?? []).includes('Super Admin')) {
+      user.permissions = user.permissions.filter((p: string) => p !== 'report:view_all');
+    }
+    return user;
   },
 
   getSubordinateUserIds: (): number[] => {

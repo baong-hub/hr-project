@@ -79,6 +79,7 @@ public class SubmitTestCommandHandlerTests : IDisposable
         };
         _context.TechnicalTests.Add(test);
         await _context.SaveChangesAsync();
+        _currentUserService.UserId.Returns(application.CandidateId); // ứng viên chủ bài thi
 
         // Act
         var act = () => _handler.Handle(new SubmitTestCommand(1, new List<SubmitAnswerItem>()), CancellationToken.None);
@@ -86,6 +87,25 @@ public class SubmitTestCommandHandlerTests : IDisposable
         // Assert
         await act.Should().ThrowAsync<BadRequestException>()
             .WithMessage("*đã được nộp*");
+    }
+
+    [Fact]
+    public async Task Handle_WhenSubmittedByAnotherUser_ShouldThrowNotFoundException()
+    {
+        var user = new User { Id = 1, Email = "test@c.com", FullName = "Candidate" };
+        var candidate = new Candidate { Id = 1, UserId = 1, User = user };
+        var company = new Company { Id = 1, Name = "Company" };
+        var job = new Job { Id = 1, Title = "Title", Company = company, CompanyId = 1 };
+        var application = new ApplicationEntity { Id = 1, Candidate = candidate, CandidateId = 1, Job = job, JobId = 1 };
+        _context.TechnicalTests.Add(new TechnicalTest { Id = 1, Application = application, ApplicationId = 1, Status = TechnicalTestStatus.IN_PROGRESS });
+        await _context.SaveChangesAsync();
+        _currentUserService.UserId.Returns(999); // không phải ứng viên được giao bài
+
+        // Act
+        var act = () => _handler.Handle(new SubmitTestCommand(1, new List<SubmitAnswerItem>()), CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<NotFoundException>();
     }
 
     [Fact]
@@ -121,6 +141,7 @@ public class SubmitTestCommandHandlerTests : IDisposable
         };
         _context.TechnicalTests.Add(test);
         await _context.SaveChangesAsync();
+        _currentUserService.UserId.Returns(application.CandidateId); // ứng viên chủ bài thi
 
         var answers = new List<SubmitAnswerItem>
         {

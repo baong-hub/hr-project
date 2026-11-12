@@ -1,55 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { BookOpen, Clock, User } from 'lucide-react';
 import { articlesService, type ArticleSummary } from '../../../core/services/articles.service';
 import { SeoHead } from '../../../shared/components/SeoHead';
 import styles from './BlogListPage.module.scss';
 
-const FALLBACK_ARTICLES: ArticleSummary[] = [
-  {
-    id: 1,
-    title: 'Bí quyết viết CV chuyên nghiệp chuẩn ATS năm 2026',
-    slug: 'bi-quyet-viet-cv-chuan-ats',
-    summary: 'Hướng dẫn cấu trúc hồ sơ ấn tượng, từ khóa chuyên môn tối ưu cho hệ thống lọc hồ sơ tự động và cách gây ấn tượng với nhà tuyển dụng ngay từ 6 giây đầu tiên.',
-    category: 'Bí quyết viết CV',
-    tags: ['CV', 'ATS', 'Kinh nghiệm'],
-    authorName: 'HR Portal Editorial',
-    publishedAt: '2026-03-15T08:00:00Z',
-    viewCount: 1250,
-    readingTimeMinutes: 5,
-  },
-  {
-    id: 2,
-    title: 'Top 10 câu hỏi phỏng vấn kỹ thuật phổ biến và cách trả lời thuyết phục',
-    slug: 'top-10-cau-hoi-phong-van-ky-thuat',
-    summary: 'Tổng hợp phương pháp trả lời tình huống STAR, cách thể hiện năng lực giải quyết vấn đề và những lưu ý quan trọng trước vòng phỏng vấn chuyên sâu.',
-    category: 'Kinh nghiệm phỏng vấn',
-    tags: ['Phỏng vấn', 'Kỹ thuật', 'Tips'],
-    authorName: 'Chuyên gia Tuyển dụng',
-    publishedAt: '2026-03-20T09:30:00Z',
-    viewCount: 2180,
-    readingTimeMinutes: 7,
-  },
-  {
-    id: 3,
-    title: 'Xu hướng thị trường lao động số & Kỹ năng được săn đón nhất',
-    slug: 'xu-huong-thi-truong-lao-dong-so',
-    summary: 'Phân tích nhu cầu nhân sự trong kỷ nguyên trí tuệ nhân tạo (AI), các vị trí việc làm mới và lộ trình nâng cao kỹ năng cạnh tranh cho người lao động.',
-    category: 'Xu hướng nghề nghiệp',
-    tags: ['Thị trường', 'AI', 'Kỹ năng'],
-    authorName: 'Hội đồng Cố vấn Nghề nghiệp',
-    publishedAt: '2026-03-25T14:15:00Z',
-    viewCount: 1840,
-    readingTimeMinutes: 6,
-  },
-];
 
 export const BlogListPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const currentCategory = searchParams.get('category') || 'all';
   const currentSearch = searchParams.get('q') || '';
+  const currentPage = Math.max(1, Number(searchParams.get('page')) || 1);
+  const pageSize = 15;
 
-  const [articles, setArticles] = useState<ArticleSummary[]>(FALLBACK_ARTICLES);
+  const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [categories, setCategories] = useState<string[]>([
     'Bí quyết viết CV',
     'Kinh nghiệm phỏng vấn',
@@ -57,7 +21,14 @@ export const BlogListPage: React.FC = () => {
     'Pháp luật lao động'
   ]);
   const [loading, setLoading] = useState(false);
+  const [total, setTotal] = useState(0);
   const [searchInput, setSearchInput] = useState(currentSearch);
+  const requestIdRef = useRef(0);
+
+  // Đồng bộ ô tìm kiếm khi URL đổi (Back/Forward, bấm link)
+  useEffect(() => {
+    setSearchInput(currentSearch);
+  }, [currentSearch]);
 
   useEffect(() => {
     articlesService.getCategories()
@@ -68,27 +39,51 @@ export const BlogListPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    // Bỏ qua phản hồi cũ khi đổi chuyên mục / trang liên tục
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     articlesService
       .getArticles({
         category: currentCategory === 'all' ? undefined : currentCategory,
         search: currentSearch || undefined,
-        pageSize: 15,
+        page: currentPage,
+        pageSize,
       })
       .then((res: any) => {
+        if (requestId !== requestIdRef.current) return;
         const list = Array.isArray(res) ? res : res?.items;
-        if (list && list.length > 0) {
-          setArticles(list);
-        } else {
-          setArticles(FALLBACK_ARTICLES);
-        }
+        // Không chèn bài viết mẫu (link 404): danh sách rỗng thì hiện trạng thái trống
+        setArticles(list ?? []);
+        setTotal(res?.meta?.total ?? list?.length ?? 0);
       })
       .catch((err) => {
+        if (requestId !== requestIdRef.current) return;
         console.error('Error fetching articles:', err);
-        setArticles(FALLBACK_ARTICLES);
+        setArticles([]);
+        setTotal(0);
       })
-      .finally(() => setLoading(false));
-  }, [currentCategory, currentSearch]);
+      .finally(() => {
+        if (requestId === requestIdRef.current) setLoading(false);
+      });
+  }, [currentCategory, currentSearch, currentPage]);
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  const handlePageChange = (nextPage: number) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextPage <= 1) next.delete('page');
+    else next.set('page', String(nextPage));
+    setSearchParams(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleClearSearch = () => {
+    setSearchInput('');
+    const next = new URLSearchParams(searchParams);
+    next.delete('q');
+    next.delete('page');
+    setSearchParams(next);
+  };
 
   const handleCategorySelect = (cat: string) => {
     const next = new URLSearchParams(searchParams);
@@ -137,6 +132,14 @@ export const BlogListPage: React.FC = () => {
             Tìm kiếm
           </button>
         </form>
+        {currentSearch && !loading && (
+          <p className={styles.searchSummary}>
+            {total.toLocaleString('vi-VN')} bài viết cho “{currentSearch}”{' '}
+            <button type="button" className={styles.clearSearchBtn} onClick={handleClearSearch}>
+              Xóa tìm kiếm
+            </button>
+          </p>
+        )}
       </section>
 
       {/* Category Pills Bar */}
@@ -203,6 +206,18 @@ export const BlogListPage: React.FC = () => {
               </Link>
             ))}
           </div>
+        )}
+
+        {totalPages > 1 && (
+          <nav className={styles.pagination} aria-label="Phân trang bài viết">
+            <button type="button" disabled={currentPage <= 1 || loading} onClick={() => handlePageChange(currentPage - 1)}>
+              ‹ Trước
+            </button>
+            <span>Trang {currentPage} / {totalPages}</span>
+            <button type="button" disabled={currentPage >= totalPages || loading} onClick={() => handlePageChange(currentPage + 1)}>
+              Sau ›
+            </button>
+          </nav>
         )}
       </main>
     </div>

@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Interfaces;
+using HR.Application.Common.Settings;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -16,14 +17,25 @@ public class ZaloZnsService : IZaloZnsService
     private readonly IConfiguration _configuration;
     private readonly ILogger<ZaloZnsService> _logger;
     private readonly HttpClient _httpClient;
+    private readonly IIntegrationSettings? _settings;
     private static DateTime? _lastSentAt;
 
-    public ZaloZnsService(IConfiguration configuration, ILogger<ZaloZnsService> logger, HttpClient? httpClient = null)
+    public ZaloZnsService(IConfiguration configuration, ILogger<ZaloZnsService> logger, IIntegrationSettings? settings = null, HttpClient? httpClient = null)
     {
         _configuration = configuration;
         _logger = logger;
+        _settings = settings;
         _httpClient = httpClient ?? new HttpClient();
     }
+
+    // Ưu tiên cấu hình nhập trên trang Cấu hình hệ thống (nhóm Zalo ZNS), trống thì lấy appsettings/.env
+    private async Task<string?> GetSettingAsync(string dbKey, CancellationToken ct) =>
+        _settings != null
+            ? await _settings.GetAsync(dbKey, cancellationToken: ct)
+            : _configuration[SystemConfigKeys.FallbackConfigKeys[dbKey]];
+
+    private async Task<bool> GetBoolSettingAsync(string dbKey, bool defaultValue, CancellationToken ct) =>
+        bool.TryParse(await GetSettingAsync(dbKey, ct), out var b) ? b : defaultValue;
 
     public async Task<ZnsSendResult> SendInterviewInvitationZnsAsync(
         string phoneNumber,
@@ -34,7 +46,7 @@ public class ZaloZnsService : IZaloZnsService
         string interviewLocationOrLink,
         CancellationToken cancellationToken = default)
     {
-        var templateId = _configuration["ZaloZns:Templates:InterviewInvite"] ?? "ZNS_INTERVIEW_INVITE_V1";
+        var templateId = await GetSettingAsync(SystemConfigKeys.ZaloTemplateInterviewInvite, cancellationToken) ?? "ZNS_INTERVIEW_INVITE_V1";
         var templateData = new Dictionary<string, string>
         {
             ["candidate_name"] = candidateName,
@@ -56,7 +68,7 @@ public class ZaloZnsService : IZaloZnsService
         decimal salary,
         CancellationToken cancellationToken = default)
     {
-        var templateId = _configuration["ZaloZns:Templates:OfferIssued"] ?? "ZNS_OFFER_ISSUED_V1";
+        var templateId = await GetSettingAsync(SystemConfigKeys.ZaloTemplateOfferIssued, cancellationToken) ?? "ZNS_OFFER_ISSUED_V1";
         var templateData = new Dictionary<string, string>
         {
             ["candidate_name"] = candidateName,
@@ -78,12 +90,12 @@ public class ZaloZnsService : IZaloZnsService
         return await SendZnsInternalAsync(phoneNumber, templateId, templateData, cancellationToken);
     }
 
-    public ZaloZnsStatusDto GetServiceStatus()
+    public async Task<ZaloZnsStatusDto> GetServiceStatusAsync(CancellationToken cancellationToken = default)
     {
-        var isEnabled = _configuration.GetValue<bool>("ZaloZns:Enabled", true);
-        var isSimulation = _configuration.GetValue<bool>("ZaloZns:IsSimulationMode", true);
-        var oaId = _configuration["ZaloZns:OaId"] ?? "184920481029148";
-        var appId = _configuration["ZaloZns:AppId"] ?? "hr-portal-zalo-app";
+        var isEnabled = await GetBoolSettingAsync(SystemConfigKeys.ZaloEnabled, true, cancellationToken);
+        var isSimulation = await GetBoolSettingAsync(SystemConfigKeys.ZaloSimulationMode, true, cancellationToken);
+        var oaId = await GetSettingAsync(SystemConfigKeys.ZaloOaId, cancellationToken) ?? "184920481029148";
+        var appId = await GetSettingAsync(SystemConfigKeys.ZaloAppId, cancellationToken) ?? "hr-portal-zalo-app";
 
         return new ZaloZnsStatusDto
         {
@@ -126,7 +138,7 @@ public class ZaloZnsService : IZaloZnsService
         Dictionary<string, string> templateData,
         CancellationToken cancellationToken)
     {
-        var isEnabled = _configuration.GetValue<bool>("ZaloZns:Enabled", true);
+        var isEnabled = await GetBoolSettingAsync(SystemConfigKeys.ZaloEnabled, true, cancellationToken);
         if (!isEnabled)
         {
             return new ZnsSendResult
@@ -154,8 +166,8 @@ public class ZaloZnsService : IZaloZnsService
             };
         }
 
-        var isSimulation = _configuration.GetValue<bool>("ZaloZns:IsSimulationMode", true);
-        var accessToken = _configuration["ZaloZns:AccessToken"];
+        var isSimulation = await GetBoolSettingAsync(SystemConfigKeys.ZaloSimulationMode, true, cancellationToken);
+        var accessToken = await GetSettingAsync(SystemConfigKeys.ZaloAccessToken, cancellationToken);
 
         // If in simulation mode or no valid live access token is provided, simulate send
         if (isSimulation || string.IsNullOrWhiteSpace(accessToken) || accessToken.Contains("sandbox"))

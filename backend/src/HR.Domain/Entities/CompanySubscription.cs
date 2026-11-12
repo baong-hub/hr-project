@@ -13,6 +13,8 @@ public class CompanySubscription : BaseEntity
     public bool AiScreening { get; set; } = false;
     public DateTime StartDate { get; set; }
     public DateTime EndDate { get; set; }
+    /// <summary>OrderId của lần thanh toán gần nhất đã xử lý (chống replay webhook).</summary>
+    public string? LastPaymentOrderId { get; set; }
 
     // Navigation property
     public Company Company { get; set; } = null!;

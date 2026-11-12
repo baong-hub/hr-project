@@ -62,5 +62,5 @@ public interface IZaloZnsService
         Dictionary<string, string> templateData,
         CancellationToken cancellationToken = default);
 
-    ZaloZnsStatusDto GetServiceStatus();
+    Task<ZaloZnsStatusDto> GetServiceStatusAsync(CancellationToken cancellationToken = default);
 }

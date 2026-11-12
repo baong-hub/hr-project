@@ -10,10 +10,12 @@ services:
       MYSQL_USER: ${DB_USER:-hr_user}
       MYSQL_PASSWORD: ${DB_PASSWORD:-hr_password}
     ports:
-      - "3306:3306"
+      # Chỉ mở trên localhost: không để MySQL lộ ra mạng ngoài
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./hr_database_seed.sql:/docker-entrypoint-initdb.d/seed.sql
+      # Không mount hr_database_seed.sql vào initdb: script chạy TRƯỚC khi API migrate nên bảng chưa tồn tại.
+      # Dữ liệu mẫu do DataSeeder (EF) tạo khi API khởi động.
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -u $${MYSQL_USER:-hr_user} -p$${MYSQL_PASSWORD:-hr_password} || exit 1"]
       interval: 10s
@@ -31,7 +33,8 @@ services:
     container_name: hr_adminer
     restart: always
     ports:
-      - "8080:8080"
+      # Công cụ quản trị DB: chỉ truy cập từ máy chủ (qua SSH tunnel), không public
+      - "127.0.0.1:8080:8080"
     depends_on:
       mysql:
         condition: service_healthy
@@ -43,8 +46,15 @@ services:
     container_name: hr_api
     restart: always
     ports:
-      - "5000:8080"
+      # Truy cập từ ngoài đi qua nginx (hr-frontend); cổng trực tiếp chỉ để debug local
+      - "127.0.0.1:5000:8080"
+    volumes:
+      # File upload (CV, avatar, thư mời) và ghi âm phải nằm ngoài container, nếu không sẽ mất khi rebuild
+      - api_uploads:/app/wwwroot/uploads
+      - api_recordings:/app/wwwroot/recordings
     environment:
+      # Giờ nghiệp vụ (CreatedAt, hạn nộp hồ sơ, hạn gói dịch vụ...) lưu theo giờ Việt Nam
+      - TZ=Asia/Ho_Chi_Minh
       - ConnectionStrings__DefaultConnection=Server=mysql;Database=${DB_NAME:-hr_portal};User=${DB_USER:-hr_user};Password=${DB_PASSWORD:-hr_password};Convert Zero Datetime=True;Allow Zero Datetime=True;Pooling=true;
       - JWT__Key=${JWT_KEY:-}
       - JWT__Issuer=${JWT_ISSUER:-HR.API}
@@ -53,7 +63,8 @@ services:
       - Payment__WebhookSecret=${PAYMENT_WEBHOOK_SECRET:-}
       - Frontend__BaseUrl=${FRONTEND_BASE_URL:-http://localhost}
       - Gemini__ApiKey=${GEMINI_API_KEY:-}
-      - Gemini__Model=${GEMINI_MODEL:-gemini-flash-latest}
+      - Gemini__Model=${GEMINI_MODEL:-gemini-3.6-flash}
+      - Gemini__FallbackModel=${GEMINI_FALLBACK_MODEL:-gemini-flash-lite-latest}
       - Smtp__Host=${SMTP_HOST:-smtp.gmail.com}
       - Smtp__Port=${SMTP_PORT:-587}
       - Smtp__Username=${SMTP_USERNAME:-}
@@ -88,7 +99,8 @@ services:
       - "80:80"
       - "443:443"
     depends_on:
-      - hr-api
+      hr-api:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
       interval: 15s
@@ -103,3 +115,5 @@ services:
 
 volumes:
   mysql_data:
+  api_uploads:
+  api_recordings:

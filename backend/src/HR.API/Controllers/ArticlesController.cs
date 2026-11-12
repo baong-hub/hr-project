@@ -6,6 +6,7 @@ using HR.Application.Articles.Commands;
 using HR.Application.Common.Models;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
+using HR.Infrastructure.Security;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HR.API.Controllers;
@@ -64,7 +65,7 @@ public class ArticlesController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Roles = "Admin,HR_Manager")]
+    [RequirePermission("article:manage")] // mã không seed cho NTD/ứng viên -> chỉ Admin (Roles cũ bỏ sót "Super Admin")
     public async Task<ActionResult<ApiResponse<int>>> CreateArticle([FromBody] ArticleUpsertDto dto)
     {
         var id = await _mediator.Send(new CreateArticleCommand(dto));
@@ -72,7 +73,7 @@ public class ArticlesController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Roles = "Admin,HR_Manager")]
+    [RequirePermission("article:manage")] // mã không seed cho NTD/ứng viên -> chỉ Admin (Roles cũ bỏ sót "Super Admin")
     public async Task<ActionResult<ApiResponse<bool>>> UpdateArticle(int id, [FromBody] ArticleUpsertDto dto)
     {
         var success = await _mediator.Send(new UpdateArticleCommand(id, dto));
@@ -83,7 +84,7 @@ public class ArticlesController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = "Admin,HR_Manager")]
+    [RequirePermission("article:manage")] // mã không seed cho NTD/ứng viên -> chỉ Admin (Roles cũ bỏ sót "Super Admin")
     public async Task<ActionResult<ApiResponse<bool>>> DeleteArticle(int id)
     {
         var success = await _mediator.Send(new DeleteArticleCommand(id));

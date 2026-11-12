@@ -18,11 +18,13 @@ export const CookieConsentBanner: React.FC = () => {
   const handleAccept = () => {
     localStorage.setItem('hr_privacy_consent_v1', 'accepted');
     setIsVisible(false);
+    window.dispatchEvent(new Event('hr-consent-answered'));
   };
 
   const handleDecline = () => {
     localStorage.setItem('hr_privacy_consent_v1', 'essential_only');
     setIsVisible(false);
+    window.dispatchEvent(new Event('hr-consent-answered'));
   };
 
   if (!isVisible) return null;

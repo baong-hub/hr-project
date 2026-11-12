@@ -2,6 +2,7 @@ using System;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -13,18 +14,26 @@ public record InterviewCalendarSyncResult(
     string Title,
     string IcsContent,
     string GoogleCalendarUrl,
-    string FileName
+    string FileName,
+    string IcsUrl
 );
 
-public record GetInterviewCalendarSyncQuery(int InterviewId) : IRequest<InterviewCalendarSyncResult?>;
+/// <param name="AuthorizedByToken">true khi caller đã xác thực bằng token ký số của link .ics (không có user đăng nhập)</param>
+public record GetInterviewCalendarSyncQuery(int InterviewId, bool AuthorizedByToken = false) : IRequest<InterviewCalendarSyncResult?>;
 
 public class GetInterviewCalendarSyncHandler : IRequestHandler<GetInterviewCalendarSyncQuery, InterviewCalendarSyncResult?>
 {
-    private readonly IApplicationDbContext _context;
+    public const string IcsLinkPurpose = "interview-ics";
 
-    public GetInterviewCalendarSyncHandler(IApplicationDbContext context)
+    private readonly IApplicationDbContext _context;
+    private readonly ICurrentUserService _currentUserService;
+    private readonly IUrlSigner _urlSigner;
+
+    public GetInterviewCalendarSyncHandler(IApplicationDbContext context, ICurrentUserService currentUserService, IUrlSigner urlSigner)
     {
         _context = context;
+        _currentUserService = currentUserService;
+        _urlSigner = urlSigner;
     }
 
     public async Task<InterviewCalendarSyncResult?> Handle(GetInterviewCalendarSyncQuery request, CancellationToken cancellationToken)
@@ -39,6 +48,11 @@ public class GetInterviewCalendarSyncHandler : IRequestHandler<GetInterviewCalen
             .FirstOrDefaultAsync(i => i.Id == request.InterviewId && i.DeletedAt == null, cancellationToken);
 
         if (interview == null) return null;
+
+        // Thông tin lịch (tên ứng viên, link meeting, ghi chú): chỉ người liên quan, hoặc người có link ký số
+        if (!request.AuthorizedByToken && !await _context.CanAccessCandidateRecordAsync(
+                _currentUserService, interview.Application.CandidateId, interview.Application.Job?.CompanyId, cancellationToken))
+            return null;
 
         var jobTitle = interview.Application?.Job?.Title ?? "Ứng tuyển vị trí";
         var companyName = interview.Interviewer?.Company?.Name ?? "HR Recruitment";
@@ -91,7 +105,8 @@ public class GetInterviewCalendarSyncHandler : IRequestHandler<GetInterviewCalen
             Title: title,
             IcsContent: sb.ToString(),
             GoogleCalendarUrl: gCalUrl,
-            FileName: $"Lich_phong_van_{interview.Id}.ics"
+            FileName: $"Lich_phong_van_{interview.Id}.ics",
+            IcsUrl: $"/api/v1/interviews/{interview.Id}/calendar.ics?token={_urlSigner.Sign(IcsLinkPurpose, interview.Id)}"
         );
     }
 }

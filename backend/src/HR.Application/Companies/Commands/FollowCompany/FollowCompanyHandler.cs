@@ -37,6 +37,12 @@ public class FollowCompanyHandler : IRequestHandler<FollowCompanyCommand, Follow
             throw new NotFoundException("COMPANY_NOT_FOUND", "Doanh nghiệp không tồn tại.");
         }
 
+        // Chỉ tài khoản ứng viên mới theo dõi được công ty (tránh lỗi khóa ngoại 500 với admin / NTD)
+        if (!await _context.Candidates.AnyAsync(c => c.Id == userId, cancellationToken))
+        {
+            throw new ForbiddenException("FOLLOW_CANDIDATE_ONLY", "Chỉ tài khoản ứng viên mới có thể theo dõi doanh nghiệp.");
+        }
+
         // Toggle follow behavior
         var follow = await _context.CandidateFollows
             .FirstOrDefaultAsync(cf => cf.CandidateId == userId && cf.CompanyId == request.CompanyId, cancellationToken);

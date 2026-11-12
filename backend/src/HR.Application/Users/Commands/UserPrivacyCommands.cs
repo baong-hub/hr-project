@@ -94,7 +94,7 @@ public class ExportUserDataHandler : IRequestHandler<ExportUserDataQuery, Export
         return new ExportUserDataResultDto(
             UserId: user.Id,
             Email: user.Email,
-            FullName: user.FullName,
+            FullName: user.FullName ?? string.Empty,
             PhoneNumber: user.PhoneNumber,
             CreatedAt: user.CreatedAt,
             CandidateProfile: candidateProfile,
@@ -128,7 +128,7 @@ public class AnonymizeUserHandler : IRequestHandler<AnonymizeUserCommand, bool>
         user.PhoneNumber = string.Empty;
         user.AvatarUrl = null;
         user.IsActive = false;
-        user.DeletedAt = DateTime.UtcNow;
+        user.DeletedAt = DateTime.Now;
 
         // Anonymize candidate profile if exists
         var candidate = await _context.Candidates.FirstOrDefaultAsync(c => c.Id == user.Id, cancellationToken);
@@ -139,7 +139,7 @@ public class AnonymizeUserHandler : IRequestHandler<AnonymizeUserCommand, bool>
             candidate.Objective = null;
             candidate.ExperienceSummary = null;
             candidate.Skills = null;
-            candidate.DeletedAt = DateTime.UtcNow;
+            candidate.DeletedAt = DateTime.Now;
         }
 
         // Revoke active refresh tokens

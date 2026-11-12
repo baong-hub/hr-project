@@ -141,6 +141,6 @@ public class RegisterTests : IDisposable
             .FirstOrDefaultAsync(e => e.UserId == createdUser.Id);
         createdEmployer.Should().NotBeNull();
         createdEmployer!.Position.Should().Be("HR Director");
-        createdEmployer.Company.Name.Should().Be("Hamo Corp");
+        createdEmployer.Company!.Name.Should().Be("Hamo Corp");
     }
 }

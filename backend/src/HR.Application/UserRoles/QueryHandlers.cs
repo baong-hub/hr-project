@@ -19,7 +19,10 @@ public class GetRolesQueryHandler(IApplicationDbContext context, ICurrentUserSer
         var query = context.Roles.AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(request.Search))
-            query = query.Where(x => x.Name.Contains(request.Search) || (x.Description != null && x.Description.Contains(request.Search)));
+        {
+            var search = request.Search.Trim();
+            query = query.Where(x => x.Name.Contains(search) || (x.Description != null && x.Description.Contains(search)));
+        }
 
         if (request.IsActive.HasValue)
             query = query.Where(x => x.IsActive == request.IsActive.Value);

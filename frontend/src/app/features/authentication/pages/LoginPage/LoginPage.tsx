@@ -38,7 +38,8 @@ export const LoginPage: React.FC = () => {
         const role = user?.role || '';
         
         const redirectUrl = searchParams.get('redirect');
-        if (redirectUrl && redirectUrl.startsWith('/') && !redirectUrl.startsWith('/auth/')) {
+        // Chỉ đường dẫn nội bộ: chặn "//evil.com" và "/\evil.com" (open redirect)
+        if (redirectUrl && /^\/(?![/\\])/.test(redirectUrl) && !redirectUrl.startsWith('/auth/')) {
           navigate(redirectUrl, { replace: true });
           return;
         }

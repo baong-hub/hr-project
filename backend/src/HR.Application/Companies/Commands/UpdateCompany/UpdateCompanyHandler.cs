@@ -43,7 +43,7 @@ public class UpdateCompanyHandler : IRequestHandler<UpdateCompanyCommand, Compan
             .Include(u => u.Role)
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
 
-        bool isAdmin = user?.Role?.Name == "ADMIN";
+        bool isAdmin = _currentUserService.IsAdmin; // tên role thật là "Super Admin", không phải "ADMIN"
 
         if (!isAdmin)
         {

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Exceptions;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Models;
 using HR.Application.TechnicalTests.Models;
@@ -38,7 +39,7 @@ public class InviteCandidateTestCommandHandler(
                 .ThenInclude(c => c.User)
             .FirstOrDefaultAsync(a => a.Id == request.ApplicationId, cancellationToken);
 
-        if (app == null)
+        if (app == null || !await context.CanAccessCandidateRecordAsync(currentUserService, app.CandidateId, app.Job.CompanyId, cancellationToken))
         {
             throw new NotFoundException("APPLICATION_NOT_FOUND", "Không tìm thấy hồ sơ ứng tuyển.");
         }
@@ -170,7 +171,7 @@ public class InviteCandidateTestCommandHandler(
                 duration,
                 passingScore,
                 existingTest.Id,
-                cancellationToken);
+                CancellationToken.None); // chạy nền: không hủy theo request
         }
 
         var dto = new TechnicalTestSummaryDto

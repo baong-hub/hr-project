@@ -138,7 +138,7 @@ public class AuthVerificationTests : IDisposable
         _context.Users.Add(user);
         await _context.SaveChangesAsync();
 
-        var handler = new ResetPasswordWithTokenCommandHandler(_context, _passwordHasher);
+        var handler = new ResetPasswordWithTokenCommandHandler(_context, _passwordHasher, Substitute.For<ISessionValidationService>());
 
         // Act
         var result = await handler.Handle(new ResetPasswordWithTokenCommand("reset@example.com", token, "NewSecurePassword123"), CancellationToken.None);

@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Models;
 using Microsoft.AspNetCore.Authorization;
+using HR.Infrastructure.Security;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HR.API.Controllers;
@@ -23,9 +24,10 @@ public class ZaloController : ControllerBase
     /// Kiểm tra trạng thái kết nối Zalo OA và dịch vụ Zalo ZNS
     /// </summary>
     [HttpGet("status")]
-    public IActionResult GetStatus()
+    [RequirePermission("system:config")]
+    public async Task<IActionResult> GetStatus(CancellationToken cancellationToken)
     {
-        var status = _zaloZnsService.GetServiceStatus();
+        var status = await _zaloZnsService.GetServiceStatusAsync(cancellationToken);
         return Ok(ApiResponse<ZaloZnsStatusDto>.Ok(status));
     }
 
@@ -33,6 +35,7 @@ public class ZaloController : ControllerBase
     /// Gửi thông báo ZNS thử nghiệm đến một số điện thoại
     /// </summary>
     [HttpPost("test-send")]
+    [RequirePermission("system:config")]
     public async Task<IActionResult> TestSendZns([FromBody] TestSendZnsRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.PhoneNumber))

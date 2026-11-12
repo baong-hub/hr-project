@@ -861,8 +861,12 @@
 
 .searchHeader {
   display: flex;
+  flex-direction: row; // ghi đè column của .uploadCard
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
+
+  .searchInput { min-width: 220px; }
 }
 
 .searchInput {

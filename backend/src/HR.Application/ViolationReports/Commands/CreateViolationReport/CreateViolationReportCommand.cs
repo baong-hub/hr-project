@@ -63,7 +63,7 @@ public class CreateViolationReportCommandHandler(
             Reason = req.Reason.Trim(),
             Description = req.Description?.Trim(),
             Status = ViolationStatus.PENDING,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.Now
         };
 
         context.ViolationReports.Add(report);

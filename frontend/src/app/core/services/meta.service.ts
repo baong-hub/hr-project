@@ -298,6 +298,52 @@ export const STATIC_INDUSTRIES: IndustryItem[] = [
   { code: 'khac', name: 'Khác' }
 ];
 
+// Mã ngành cũ của dữ liệu seed (job.categoryCode = IT, SALES...) -> mã chuẩn (khớp AdministrativeReference ở backend)
+const LEGACY_INDUSTRY_CODES: Record<string, string> = {
+  IT: 'cong-nghe-thong-tin',
+  SOFTWARE: 'cong-nghe-thong-tin',
+  SALES: 'kinh-doanh-ban-hang',
+  MARKETING: 'marketing-truyen-thong',
+  FINANCE: 'ngan-hang-tai-chinh',
+  BANKING: 'ngan-hang-tai-chinh',
+  ACCOUNTING: 'ke-toan-kiem-toan',
+  HR: 'nhan-su-tuyen-dung',
+  MANUFACTURING: 'san-xuat-van-hanh',
+  DESIGN: 'thiet-ke-sang-tao',
+  CONSTRUCTION: 'xay-dung-kien-truc',
+  REAL_ESTATE: 'bat-dong-san',
+  LOGISTICS: 'van-tai-kho-van-logistics',
+  HEALTHCARE: 'y-te-duoc',
+  EDUCATION: 'giao-duc-dao-tao',
+  HOSPITALITY: 'nha-hang-khach-san',
+  CUSTOMER_SERVICE: 'dich-vu-khach-hang',
+  LEGAL: 'phap-ly',
+  ADMIN: 'hanh-chinh-van-phong',
+};
+
+// Mã tỉnh viết tắt cũ (job.provinceCode = HN, HCM...) -> mã chuẩn
+const LEGACY_PROVINCE_CODES: Record<string, string> = {
+  HN: 'ha-noi',
+  HCM: 'ho-chi-minh',
+  DN: 'da-nang',
+  HP: 'hai-phong',
+  CT: 'can-tho',
+  TTH: 'hue',
+  BN: 'bac-ninh',
+};
+
+/** Quy mã ngành (cũ hoặc chuẩn) về mã chuẩn; không nhận ra thì giữ nguyên. */
+export function canonicalIndustryCode(code: string): string {
+  const raw = (code || '').trim();
+  return LEGACY_INDUSTRY_CODES[raw.toUpperCase()] || raw;
+}
+
+/** Quy mã tỉnh (cũ hoặc chuẩn) về mã chuẩn; không nhận ra thì giữ nguyên. */
+export function canonicalProvinceCode(code: string): string {
+  const raw = (code || '').trim();
+  return LEGACY_PROVINCE_CODES[raw.toUpperCase()] || raw;
+}
+
 export function normalizeText(text: string): string {
   if (!text) return '';
   return text
@@ -312,7 +358,7 @@ export function normalizeText(text: string): string {
 
 export function matchProvince(input: string, provinces: ProvinceItem[] = STATIC_PROVINCES): ProvinceItem | undefined {
   if (!input) return undefined;
-  const raw = input.trim();
+  const raw = canonicalProvinceCode(input);
   const lower = raw.toLowerCase();
   const normalized = normalizeText(raw);
 
@@ -357,7 +403,7 @@ export function matchProvince(input: string, provinces: ProvinceItem[] = STATIC_
 
 export function matchIndustry(input: string, industries: IndustryItem[] = STATIC_INDUSTRIES): IndustryItem | undefined {
   if (!input) return undefined;
-  const raw = input.trim();
+  const raw = canonicalIndustryCode(input);
   const lower = raw.toLowerCase();
   const normalized = normalizeText(raw);
 

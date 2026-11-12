@@ -49,5 +49,4 @@ backend/src/HR.API/wwwroot/recordings/*
 !backend/src/HR.API/wwwroot/recordings/.gitkeep
 
 # OS/Docker
-.dockerignore
 docker-compose.override.yml

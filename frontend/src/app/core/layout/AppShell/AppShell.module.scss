@@ -177,7 +177,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, var(--color-brand-primary) 0%, #2563eb 100%);
+  background: linear-gradient(135deg, var(--color-brand-primary) 0%, var(--color-primary) 100%);
   color: #ffffff;
   font-size: 11px;
   font-weight: 700;
@@ -253,18 +253,18 @@
   padding: 6px 14px;
   font-size: var(--font-size-xs);
   font-weight: 600;
-  color: #ffffff;
-  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
-  border: none;
+  color: var(--color-primary);
+  background: var(--color-primary-subtle);
+  border: 1px solid var(--color-brand-primary);
   border-radius: var(--radius-md);
   cursor: pointer;
   transition: all 0.2s ease;
   white-space: nowrap;
 
   &:hover {
-    background: linear-gradient(135deg, #ea580c 0%, #c2410c 100%);
+    background: var(--color-primary);
+    color: #ffffff;
     transform: translateY(-1px);
-    box-shadow: 0 2px 8px rgba(249, 115, 22, 0.3);
   }
 }
 
@@ -297,7 +297,7 @@
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: #ffffff;
-  background: linear-gradient(135deg, var(--color-brand-primary) 0%, #2563eb 100%);
+  background: linear-gradient(135deg, var(--color-brand-primary) 0%, var(--color-primary) 100%);
   border: none;
   border-radius: var(--radius-md);
   text-decoration: none;
@@ -308,7 +308,7 @@
   &:hover {
     opacity: 0.95;
     transform: translateY(-1px);
-    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.3);
+    box-shadow: 0 2px 10px rgba(140, 107, 40, 0.3);
   }
 }
 
@@ -328,3 +328,56 @@
   flex-direction: column;
 }
 
+
+// Lớp phủ khi mở sidebar dạng drawer trên mobile
+.mobileOverlay {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .mainContainer,
+  .mainContainer.expanded {
+    margin-left: 0;
+  }
+
+  .mobileOverlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    z-index: calc(var(--z-sidebar) - 1);
+  }
+
+  .header {
+    padding: 0 var(--spacing-md);
+    gap: var(--spacing-sm);
+  }
+
+  .headerRight {
+    gap: var(--spacing-xs);
+    min-width: 0;
+  }
+
+  // Tên + vai trò cạnh avatar chiếm chỗ: chỉ giữ avatar
+  .userInfo {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  // Khách trên điện thoại: giữ Đăng nhập / Đăng ký, ẩn nút phụ (vẫn có trong menu / trang chủ)
+  .guestActions .postJobBtn {
+    display: none;
+  }
+
+  .iconsRow {
+    gap: 2px;
+  }
+}
+
+@media (max-width: 480px) {
+  // Màn hẹp: khách chỉ cần Đăng nhập / Đăng ký; đổi theme & ngôn ngữ vẫn có sau khi đăng nhập
+  .guestActions > :not(.loginBtn):not(.registerBtn) {
+    display: none;
+  }
+}

@@ -28,9 +28,6 @@ export const userService = {
     return api.put(`${BASE_URL}/${id}/reset-password`, { id, newPassword: password }).then(res => res.data);
   },
 
-  getPassword: (id: number): Promise<ApiResponse<string>> => {
-    return api.get(`${BASE_URL}/${id}/password`).then(res => res.data);
-  },
 
   uploadAvatar: (id: number, file: File): Promise<ApiResponse<string>> => {
     const formData = new FormData();

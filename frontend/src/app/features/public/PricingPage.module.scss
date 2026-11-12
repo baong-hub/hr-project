@@ -423,3 +423,39 @@
     background-color: var(--color-bg-hover);
   }
 }
+
+// Danh sách "Quyền lợi đi kèm" lấy từ API
+.valCell ul {
+  margin: 0;
+  padding-left: 16px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Mobile: bảng so sánh cuộn ngang — giữ cột "Tính năng" cố định để biết đang xem dòng nào */
+@media (max-width: 768px) {
+  .comparisonTable {
+    min-width: 720px;
+    table-layout: fixed;
+
+    th, td { padding: var(--space-3); }
+
+    th:first-child,
+    td:first-child {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      width: 140px;
+      min-width: 140px;
+      max-width: 140px;
+      padding-left: var(--space-3);
+      padding-right: var(--space-3);
+      font-size: 13px;
+      white-space: normal;
+      background: var(--color-bg-card);
+      box-shadow: 1px 0 0 var(--color-hairline);
+    }
+  }
+}

@@ -12,6 +12,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="9.0.0" />
+    <!-- Ghim bản vá của phụ thuộc gián tiếp (GHSA-473q-m89c-ghf8: lộ mật khẩu DB khi TLS chưa xác thực chứng chỉ) -->
+    <PackageReference Include="MySqlConnector" Version="2.6.1" />
     <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>

@@ -18,7 +18,9 @@ public record InterviewDto(
     string InterviewType,
     string LocationOrLink,
     string? Notes,
-    string Status
+    string Status,
+    // Tên người phỏng vấn (NTD); rỗng thì dùng tên công ty
+    string EmployerName
 );
 
 public record ScheduleInterviewDto(

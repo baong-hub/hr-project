@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Exceptions;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Models;
 using HR.Application.TechnicalTests.Models;
@@ -31,7 +32,8 @@ public class GetTestResultQueryHandler(
                     .ThenInclude(c => c.User)
             .FirstOrDefaultAsync(t => t.Id == request.TestId, cancellationToken);
 
-        if (test == null)
+        // Kết quả (kèm đáp án đúng): chỉ ứng viên đó, nhà tuyển dụng của công ty đăng tin, hoặc Admin
+        if (test == null || !await context.CanAccessCandidateRecordAsync(currentUserService, test.Application.CandidateId, test.Application.Job.CompanyId, cancellationToken))
         {
             throw new NotFoundException("TEST_NOT_FOUND", "Không tìm thấy bài kiểm tra.");
         }

@@ -57,6 +57,7 @@ const TYPE_LABELS: Record<string, string> = {
 
 const MODE_LABELS: Record<string, string> = {
   'on-site': 'Tại văn phòng',
+  'onsite': 'Tại văn phòng',
   'hybrid': 'Kết hợp (Hybrid)',
   'remote': 'Làm việc từ xa (Remote)',
 };
@@ -67,6 +68,9 @@ const POSTED_LABELS: Record<string, string> = {
   '7': '7 ngày qua',
   '14': '14 ngày qua',
   '30': '30 ngày qua',
+  '24h': '24 giờ qua',
+  '7d': '7 ngày qua',
+  '30d': '30 ngày qua',
 };
 
 export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
@@ -142,6 +146,8 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
           >
             <option value="newest">Mới nhất</option>
             <option value="salary_desc">Lương cao nhất</option>
+            <option value="featured">Nổi bật nhất</option>
+            <option value="urgent">Tuyển gấp nhất</option>
             <option value="deadline_asc">Hạn nộp gần nhất</option>
           </select>
         </div>

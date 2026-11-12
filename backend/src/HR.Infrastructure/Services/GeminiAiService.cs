@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Interfaces;
+using HR.Application.Common.Settings;
 using HR.Domain.Entities;
 using HR.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -21,40 +22,67 @@ public class GeminiAiService : IAiService
     private readonly IConfiguration _configuration;
     private readonly ILogger<GeminiAiService> _logger;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IIntegrationSettings _settings;
 
     public GeminiAiService(
         ApplicationDbContext context,
         IConfiguration configuration,
         ILogger<GeminiAiService> logger,
-        IHttpClientFactory httpClientFactory)
+        IHttpClientFactory httpClientFactory,
+        IIntegrationSettings settings)
     {
         _context = context;
         _configuration = configuration;
         _logger = logger;
         _httpClientFactory = httpClientFactory;
+        _settings = settings;
     }
 
-    private string? GetApiKey()
-    {
-        var key = _configuration["Gemini:ApiKey"];
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            key = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
-        }
-        return string.IsNullOrWhiteSpace(key) ? null : key.Trim();
-    }
+    // Key nhập trên trang Cấu hình hệ thống (nhóm AI) được ưu tiên; trống thì lấy GEMINI_API_KEY trong .env
+    private async Task<string?> GetApiKeyAsync(CancellationToken cancellationToken) =>
+        await _settings.GetAsync(SystemConfigKeys.GeminiApiKey, cancellationToken: cancellationToken)
+        ?? (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GEMINI_API_KEY")) ? null : Environment.GetEnvironmentVariable("GEMINI_API_KEY")!.Trim());
 
     private async Task<string?> CallGeminiApiAsync(string prompt, CancellationToken cancellationToken)
     {
-        var apiKey = GetApiKey();
-        if (string.IsNullOrWhiteSpace(apiKey)) return null;
+        var apiKey = await GetApiKeyAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            // Ghi rõ để quản trị biết AI đang chạy chế độ trả lời soạn sẵn (trước đây im lặng hoàn toàn)
+            _logger.LogWarning("[GEMINI_API] Chưa cấu hình GEMINI_API_KEY / Gemini:ApiKey — dùng câu trả lời dự phòng.");
+            return null;
+        }
 
+        var client = _httpClientFactory.CreateClient();
+        client.Timeout = TimeSpan.FromSeconds(30); // câu trả lời dài (tối đa 1500 token) mất 10-20s; 15s hay bị cắt
+
+        // Model chính rồi model dự phòng: model "latest"/preview hay quá tải (503) hoặc bị Google ngừng cấp (404)
+        var models = new[]
+            {
+                await _settings.GetAsync(SystemConfigKeys.GeminiModel, cancellationToken: cancellationToken),
+                await _settings.GetAsync(SystemConfigKeys.GeminiFallbackModel, cancellationToken: cancellationToken),
+                "gemini-flash-lite-latest",
+            }
+            .Where(m => !string.IsNullOrWhiteSpace(m))
+            .Select(m => m!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var model in models)
+        {
+            var (text, retryWithNextModel) = await CallGeminiModelAsync(client, model, apiKey, prompt, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(text)) return text;
+            if (!retryWithNextModel) break;
+        }
+
+        return null;
+    }
+
+    private async Task<(string? Text, bool RetryWithNextModel)> CallGeminiModelAsync(
+        HttpClient client, string model, string apiKey, string prompt, CancellationToken cancellationToken)
+    {
         try
         {
-            var client = _httpClientFactory.CreateClient();
-            client.Timeout = TimeSpan.FromSeconds(15);
-
-            var model = _configuration["Gemini:Model"] ?? "gemini-flash-latest";
             var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
 
             var requestBody = new
@@ -80,28 +108,37 @@ public class GeminiAiService : IAiService
             {
                 var responseJson = await response.Content.ReadAsStringAsync(cancellationToken);
                 using var doc = JsonDocument.Parse(responseJson);
-                var candidates = doc.RootElement.GetProperty("candidates");
-                if (candidates.GetArrayLength() > 0)
+                // Đọc an toàn: model mới có thể trả candidate không có phần text (vd hết token khi "suy nghĩ")
+                if (doc.RootElement.TryGetProperty("candidates", out var candidates) && candidates.GetArrayLength() > 0
+                    && candidates[0].TryGetProperty("content", out var contentEl)
+                    && contentEl.TryGetProperty("parts", out var parts))
                 {
-                    var text = candidates[0]
-                        .GetProperty("content")
-                        .GetProperty("parts")[0]
-                        .GetProperty("text")
-                        .GetString();
-                    return text;
+                    var text = string.Concat(parts.EnumerateArray()
+                        .Select(p => p.TryGetProperty("text", out var t) ? t.GetString() : null)
+                        .Where(s => !string.IsNullOrEmpty(s)));
+                    if (!string.IsNullOrWhiteSpace(text)) return (text, false);
                 }
+                _logger.LogWarning("[GEMINI_API] Model {Model} trả về không có nội dung, thử model dự phòng.", model);
+                return (null, true);
             }
-            else
-            {
-                _logger.LogWarning("[GEMINI_API] Request returned {StatusCode}: {Body}", response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken));
-            }
+
+            var status = (int)response.StatusCode;
+            _logger.LogWarning("[GEMINI_API] Model {Model} trả {StatusCode}: {Body}", model, response.StatusCode,
+                await response.Content.ReadAsStringAsync(cancellationToken));
+            // Quá tải / giới hạn tần suất / model bị ngừng / lỗi máy chủ => thử model kế tiếp; lỗi key (400/401/403) thì dừng
+            return (null, status == 404 || status == 429 || status >= 500);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            if (cancellationToken.IsCancellationRequested) throw;
+            _logger.LogWarning(ex, "[GEMINI_API] Model {Model} lỗi kết nối/quá thời gian, thử model dự phòng.", model);
+            return (null, true);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[GEMINI_API] Error calling Gemini API. Will fall back to smart local engine.");
+            return (null, false);
         }
-
-        return null;
     }
 
     public async Task<JobFitAnalysisResult> AnalyzeJobFitAsync(int candidateUserId, int jobId, CancellationToken cancellationToken = default)
@@ -652,7 +689,7 @@ QUAN TRỌNG:
         var requirements = job?.Requirements ?? string.Empty;
         var description = job?.Description ?? string.Empty;
 
-        var apiKey = GetApiKey();
+        var apiKey = await GetApiKeyAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             return GenerateLocalAssessmentQuestions(jobTitle, testType, totalQuestions, requirements);

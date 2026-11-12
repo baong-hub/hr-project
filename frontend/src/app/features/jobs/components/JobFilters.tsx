@@ -1,6 +1,11 @@
 import React, { useState, useMemo } from 'react';
 import { ChevronDown, SlidersHorizontal } from 'lucide-react';
-import type { ProvinceItem, IndustryItem } from '../../../core/services/meta.service';
+import {
+  canonicalIndustryCode,
+  canonicalProvinceCode,
+  type ProvinceItem,
+  type IndustryItem,
+} from '../../../core/services/meta.service';
 import type { ActiveFiltersState } from './ActiveFilterChips';
 import styles from './JobFilters.module.scss';
 
@@ -120,9 +125,11 @@ export const JobFilters: React.FC<JobFiltersProps> = ({
     { value: '30', label: '30 ngày qua' },
   ];
 
+  // Facet đã tính theo bộ lọc hiện tại, khóa = đúng giá trị option. Có facet mà thiếu khóa nghĩa là 0 tin
+  // (không lấy jobCount toàn hệ thống thay vào, sẽ lệch với số kết quả khi bấm chọn)
   const getFacetCount = (dict: Record<string, number> | undefined, key: string) => {
     if (!dict) return undefined;
-    return dict[key] ?? dict[key.toLowerCase()] ?? dict[key.toUpperCase()];
+    return dict[key] ?? dict[key.toLowerCase()] ?? 0;
   };
 
   return (
@@ -175,9 +182,10 @@ export const JobFilters: React.FC<JobFiltersProps> = ({
 
               {filteredIndustries.map((ind) => {
                 const count = getFacetCount(facets?.categories, ind.code) ?? ind.jobCount;
+                const activeInd = filters.industry ? canonicalIndustryCode(filters.industry).toLowerCase() : '';
                 const isActive =
-                  filters.industry?.toLowerCase() === ind.code.toLowerCase() ||
-                  filters.industry?.toLowerCase() === ind.name.toLowerCase();
+                  activeInd === ind.code.toLowerCase() ||
+                  activeInd === ind.name.toLowerCase();
 
                 return (
                   <label
@@ -244,9 +252,12 @@ export const JobFilters: React.FC<JobFiltersProps> = ({
 
               {filteredProvinces.map((prov) => {
                 const count = getFacetCount(facets?.provinces, prov.code) ?? prov.jobCount;
+                const activeProv = filters.province ? canonicalProvinceCode(filters.province).toLowerCase() : '';
                 const isActive =
-                  filters.province?.toLowerCase() === prov.code.toLowerCase() ||
-                  filters.province?.toLowerCase() === prov.name.toLowerCase();
+                  activeProv === prov.code.toLowerCase() ||
+                  activeProv === prov.name.toLowerCase() ||
+                  prov.aliases?.some((a) => a.toLowerCase() === activeProv) ||
+                  prov.legacyNames?.some((l) => l.toLowerCase() === activeProv);
 
                 return (
                   <label
@@ -290,7 +301,7 @@ export const JobFilters: React.FC<JobFiltersProps> = ({
           <div className={styles.sectionBody}>
             <div className={styles.optionList}>
               {salaryOptions.map((opt) => {
-                const count = opt.key ? getFacetCount(facets?.salaryRanges, opt.key) : undefined;
+                const count = opt.value ? getFacetCount(facets?.salaryRanges, opt.value) : undefined;
                 const isActive = filters.salary === opt.value;
 
                 return (
@@ -335,8 +346,8 @@ export const JobFilters: React.FC<JobFiltersProps> = ({
           <div className={styles.sectionBody}>
             <div className={styles.optionList}>
               {levelOptions.map((opt) => {
-                const count = opt.key ? getFacetCount(facets?.experienceLevels, opt.key) : undefined;
-                const isActive = filters.level === opt.value;
+                const count = opt.value ? getFacetCount(facets?.experienceLevels, opt.value) : undefined;
+                const isActive = (filters.level || '').toLowerCase() === opt.value;
 
                 return (
                   <label
@@ -380,8 +391,10 @@ export const JobFilters: React.FC<JobFiltersProps> = ({
           <div className={styles.sectionBody}>
             <div className={styles.optionList}>
               {modeOptions.map((opt) => {
-                const count = opt.key ? getFacetCount(facets?.workModes, opt.key) : undefined;
-                const isActive = filters.mode === opt.value;
+                const count = opt.value ? getFacetCount(facets?.workModes, opt.value) : undefined;
+                const isActive =
+                  (filters.mode || '').toLowerCase() === opt.value ||
+                  (opt.value === 'on-site' && (filters.mode || '').toLowerCase() === 'onsite');
 
                 return (
                   <label
@@ -425,8 +438,8 @@ export const JobFilters: React.FC<JobFiltersProps> = ({
           <div className={styles.sectionBody}>
             <div className={styles.optionList}>
               {typeOptions.map((opt) => {
-                const count = opt.key ? getFacetCount(facets?.employmentTypes, opt.key) : undefined;
-                const isActive = filters.type === opt.value;
+                const count = opt.value ? getFacetCount(facets?.employmentTypes, opt.value) : undefined;
+                const isActive = (filters.type || '').toLowerCase() === opt.value;
 
                 return (
                   <label

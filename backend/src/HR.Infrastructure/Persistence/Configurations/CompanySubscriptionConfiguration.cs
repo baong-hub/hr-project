@@ -60,6 +60,10 @@ public class CompanySubscriptionConfiguration : IEntityTypeConfiguration<Company
             .HasColumnType("date")
             .IsRequired();
 
+        builder.Property(x => x.LastPaymentOrderId)
+            .HasColumnName("last_payment_order_id")
+            .HasMaxLength(100);
+
         // Relationships
         builder.HasOne(x => x.Company)
             .WithMany()

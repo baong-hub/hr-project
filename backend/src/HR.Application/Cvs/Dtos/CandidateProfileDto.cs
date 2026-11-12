@@ -20,5 +20,7 @@ public record CandidateProfileDto(
     string? DefaultCvUrl = null,
     string? DefaultCvTitle = null,
     string? Email = null,
-    string? PhoneNumber = null
+    string? PhoneNumber = null,
+    // NTD đã mở khóa (hoặc ứng viên đã ứng tuyển vào công ty): được xem email, SĐT, CV
+    bool IsContactUnlocked = true
 );

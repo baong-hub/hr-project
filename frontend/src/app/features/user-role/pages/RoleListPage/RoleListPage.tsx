@@ -16,21 +16,28 @@ const RoleListPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
 
-  const fetchRoles = async () => {
-    setLoading(true);
-    try {
-      const response = await userRoleService.getRoles({ search });
-      if (response.success && response.data) {
-        setRoles(response.data.items);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Tăng để tải lại (nút Làm mới, Enter, sau khi xoá) mà không cần ref
+  const [reloadKey, setReloadKey] = useState(0);
+  const fetchRoles = () => setReloadKey((k) => k + 1);
 
   useEffect(() => {
-    fetchRoles();
-  }, [search]);
+    // Gõ nhanh: chờ 300ms; phản hồi của lần gọi cũ bị bỏ qua nhờ cờ cancelled
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        // Vai trò ít: lấy tối đa 100 để không bị cắt mất ở trang 2
+        const response = await userRoleService.getRoles({ search: search.trim() || undefined, pageSize: 100 });
+        if (!cancelled && response.success && response.data) setRoles(response.data.items);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [search, reloadKey]);
 
   const currentUser = authService.getUser();
   const currentUserLevel = currentUser?.minRoleLevel ?? 5;
@@ -95,14 +102,6 @@ const RoleListPage: React.FC = () => {
           <p>{t('user_role.subtitle') || 'Quản lý các nhóm quyền và gán cho nhân viên'}</p>
         </div>
         <div className={styles.headerActions}>
-          <Button variant="secondary" onClick={() => navigate('/reports/permission-by-role')}>
-            <Icon name="ShieldCheck" size={18} />
-            Quyền theo vai trò
-          </Button>
-          <Button variant="secondary" onClick={() => navigate('/reports/permission-by-user')}>
-            <Icon name="UserCheck" size={18} />
-            Quyền theo người dùng
-          </Button>
           <Button onClick={() => navigate('/user-roles/roles/new')}>
             <Icon name="Plus" size={18} />
             {t('user_role.add_role') || 'Thêm vai trò'}
@@ -121,7 +120,7 @@ const RoleListPage: React.FC = () => {
             onKeyDown={(e) => e.key === 'Enter' && fetchRoles()}
           />
         </div>
-        <Button variant="secondary" onClick={fetchRoles}>{t('common.refresh') || 'Làm mới'}</Button>
+        <Button variant="secondary" onClick={() => fetchRoles()}>{t('common.refresh') || 'Làm mới'}</Button>
       </div>
 
       <div className={styles.content}>

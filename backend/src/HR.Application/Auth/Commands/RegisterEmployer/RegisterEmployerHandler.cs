@@ -37,29 +37,29 @@ public class RegisterEmployerHandler : IRequestHandler<RegisterEmployerCommand, 
             throw new NotFoundException("ROLE_NOT_FOUND", "Không tìm thấy vai trò Nhà tuyển dụng (EMPLOYER) trên hệ thống");
         }
 
-        // Check or create company
-        var company = await _context.Companies.FirstOrDefaultAsync(c => c.Name == request.CompanyName, cancellationToken);
-        if (company == null)
+        // Luôn tạo hồ sơ công ty MỚI: không tự gắn vào công ty có sẵn theo tên
+        // (ai cũng gõ được tên "FPT" để nhận quyền nhà tuyển dụng của FPT, xem hết ứng viên/CV của họ).
+        // Công ty mới ở trạng thái DRAFT, chưa IsVerified -> phải gửi yêu cầu xác minh trước khi đăng tin.
+        var company = new Company
         {
-            company = new Company
-            {
-                Code = "COM_" + Guid.NewGuid().ToString("N")[..8].ToUpper(),
-                Name = request.CompanyName.Trim(),
-                Industry = "Công nghệ thông tin",
-                SizeRange = "10-50",
-                AddressList = "Hà Nội, Việt Nam",
-                VerificationStatus = HR.Domain.Enums.CompanyVerificationStatus.VERIFIED,
-                IsActive = true
-            };
-            _context.Companies.Add(company);
-            await _context.SaveChangesAsync(cancellationToken);
-        }
+            Code = "COM_" + Guid.NewGuid().ToString("N")[..8].ToUpper(),
+            Name = request.CompanyName.Trim(),
+            Industry = "Công nghệ thông tin",
+            SizeRange = "10-50",
+            AddressList = "Hà Nội, Việt Nam",
+            VerificationStatus = HR.Domain.Enums.CompanyVerificationStatus.DRAFT,
+            IsVerified = false,
+            IsActive = true
+        };
+        _context.Companies.Add(company);
+        await _context.SaveChangesAsync(cancellationToken);
 
         var site = await _context.Sites.FirstOrDefaultAsync(cancellationToken);
         var siteId = site?.Id ?? 1;
 
         var user = new User
         {
+            AccountType = AccountType.User,
             Username = email,
             Email = email,
             PasswordHash = _passwordHasher.Hash(request.Password),
@@ -77,11 +77,12 @@ public class RegisterEmployerHandler : IRequestHandler<RegisterEmployerCommand, 
             User = user,
             Company = company,
             Position = request.Position.Trim(),
-            RoleInCompany = RoleInCompany.RECRUITER
+            RoleInCompany = RoleInCompany.OWNER // người đăng ký tạo công ty là chủ doanh nghiệp
         };
 
         _context.Employers.Add(employer);
-        _context.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = role.Id });
+        // Dùng navigation: user chưa được lưu nên user.Id vẫn = 0
+        _context.UserRoles.Add(new UserRole { User = user, RoleId = role.Id });
 
         var rolePerms = await _context.RolePermissions
             .Where(rp => rp.RoleId == role.Id)
@@ -91,7 +92,7 @@ public class RegisterEmployerHandler : IRequestHandler<RegisterEmployerCommand, 
         {
             _context.UserPermissions.Add(new UserPermission
             {
-                UserId = user.Id,
+                User = user,
                 PermissionId = rp.PermissionId,
                 DataScope = rp.DataScope,
                 IsCustom = false

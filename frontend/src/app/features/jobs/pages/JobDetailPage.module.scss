@@ -147,7 +147,7 @@
 /* 4 Summary Blocks */
 .summaryGrid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-border-subtle);
@@ -155,7 +155,7 @@
   padding: 16px;
 
   @media (max-width: 768px) {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   @media (max-width: 480px) {
@@ -230,7 +230,7 @@
 
   .aiFitBtn {
     padding: 6px 14px;
-    background: var(--color-brand-primary);
+    background: var(--color-primary);
     color: var(--color-white);
     border: none;
     border-radius: var(--radius-md, 6px);
@@ -305,7 +305,7 @@
 .mainApplyBtn {
   width: 100%;
   padding: 12px;
-  background: var(--color-brand-primary);
+  background: var(--color-primary);
   color: var(--color-white);
   border: none;
   border-radius: var(--radius-md, 8px);
@@ -319,7 +319,7 @@
   transition: background-color var(--transition-fast, 0.15s ease);
 
   &:hover {
-    background: var(--color-brand-hover);
+    background: var(--color-primary-hover);
   }
 }
 
@@ -529,6 +529,31 @@
 }
 
 /* Print Stylesheet */
+/* Thanh ứng tuyển cố định đáy màn hình trên mobile/tablet: khi lưới 1 cột, thẻ thao tác
+   bị đẩy xuống dưới toàn bộ mô tả nên người dùng phải cuộn hết trang mới thấy nút ứng tuyển */
+.mobileApplyBar {
+  display: none;
+
+  @media (max-width: 1024px) {
+    display: block;
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    margin: var(--space-4, 16px) calc(-1 * var(--space-4, 16px)) 0;
+    padding: 12px var(--space-4, 16px) calc(12px + env(safe-area-inset-bottom, 0px));
+    padding-right: 84px; /* chừa chỗ nút trợ lý AI nổi */
+    background: var(--color-bg-card);
+    border-top: 1px solid var(--color-border-default);
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+  }
+}
+
+@media print {
+  .mobileApplyBar {
+    display: none !important;
+  }
+}
+
 @media print {
   .breadcrumbs,
   .sidebarColumn,
@@ -577,3 +602,22 @@
 }
 
 
+
+// Liên kết báo cáo vi phạm (nhẹ, không cạnh tranh với nút ứng tuyển)
+.reportLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--space-3, 12px);
+  padding: 0;
+  background: none;
+  border: none;
+  font-size: var(--font-size-xs, 12px);
+  color: var(--color-text-muted);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-danger);
+    text-decoration: underline;
+  }
+}

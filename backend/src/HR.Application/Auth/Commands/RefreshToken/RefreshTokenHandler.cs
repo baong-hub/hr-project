@@ -1,3 +1,4 @@
+using HR.Application.Common.Helpers;
 using System;
 using System.Linq;
 using System.Threading;
@@ -16,9 +17,11 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, LoginRes
 {
     private readonly IApplicationDbContext _context;
     private readonly IJwtService _jwtService;
+    private readonly ICurrentUserService _currentUserService;
 
-    public RefreshTokenHandler(IApplicationDbContext context, IJwtService jwtService)
+    public RefreshTokenHandler(IApplicationDbContext context, IJwtService jwtService, ICurrentUserService currentUserService)
     {
+        _currentUserService = currentUserService;
         _context = context;
         _jwtService = jwtService;
     }
@@ -35,7 +38,7 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, LoginRes
             throw new UnauthorizedException("AUTH_INVALID_REFRESH_TOKEN", "Refresh Token không hợp lệ hoặc đã hết hạn");
         }
 
-        if (tokenRecord.User.Status == UserStatus.BLOCKED)
+        if (tokenRecord.User.Status == UserStatus.BLOCKED || !tokenRecord.User.IsActive)
         {
             throw new ForbiddenException("AUTH_ACCOUNT_BLOCKED", "Tài khoản đã bị khóa bởi quản trị viên");
         }
@@ -55,6 +58,23 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, LoginRes
 
         _context.RefreshTokens.Add(newRefreshToken);
 
+        // Giữ nguyên phiên (sid) khi xoay refresh token; phiên đã bị thu hồi (đăng xuất ở thiết bị khác, admin thu hồi) thì từ chối
+        var session = await _context.UserSessions.FirstOrDefaultAsync(s => s.RefreshToken == request.RefreshToken, cancellationToken);
+        if (session?.IsRevoked == true)
+        {
+            throw new UnauthorizedException("AUTH_SESSION_REVOKED", "Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.");
+        }
+        if (session == null)
+        {
+            session = _context.StartSession(_currentUserService, tokenRecord.UserId, newRefreshTokenValue, newRefreshToken.ExpiresAt);
+        }
+        else
+        {
+            session.RefreshToken = newRefreshTokenValue;
+            session.ExpiresAt = newRefreshToken.ExpiresAt.ToLocalTime();
+            session.LastActiveAt = DateTime.Now;
+        }
+
         // Get Permissions
         var permissions = await _context.RolePermissions
             .Where(rp => rp.RoleId == tokenRecord.User.RoleId)
@@ -67,11 +87,11 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, LoginRes
             username: tokenRecord.User.Email,
             siteId: 0,
             allowedSiteIds: Array.Empty<int>(),
-            minRoleLevel: 0,
+            minRoleLevel: await _context.GetMinRoleLevelAsync(tokenRecord.User, cancellationToken),
             roles: new[] { tokenRecord.User.Role.Name },
             permissions: permissions,
             staffId: null,
-            sessionId: null,
+            sessionId: session.SessionId,
             accountType: null
         );
 

@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Subscriptions.Dtos;
 using HR.Domain.Enums;
+using HR.Domain.Rules;
 using MediatR;
 
 namespace HR.Application.Subscriptions.Queries.GetAvailablePlans;
@@ -20,11 +21,6 @@ public class GetAvailablePlansQueryHandler : IRequestHandler<GetAvailablePlansQu
                 Plan = SubscriptionPlan.FREE,
                 Name = "FREE",
                 DisplayName = "Khởi Nghiệp (Miễn Phí)",
-                MonthlyPriceVnd = 0,
-                MaxJobs = 3,
-                MaxCvViews = 10,
-                MaxRecruiters = 1,
-                AiScreening = false,
                 Highlights =
                 [
                     "Đăng tối đa 3 tin tuyển dụng cùng lúc",
@@ -38,11 +34,6 @@ public class GetAvailablePlansQueryHandler : IRequestHandler<GetAvailablePlansQu
                 Plan = SubscriptionPlan.PRO,
                 Name = "PRO",
                 DisplayName = "Chuyên Nghiệp (Pro)",
-                MonthlyPriceVnd = 1990000,
-                MaxJobs = 15,
-                MaxCvViews = 100,
-                MaxRecruiters = 5,
-                AiScreening = true,
                 Highlights =
                 [
                     "Đăng tối đa 15 tin tuyển dụng cùng lúc",
@@ -58,11 +49,6 @@ public class GetAvailablePlansQueryHandler : IRequestHandler<GetAvailablePlansQu
                 Plan = SubscriptionPlan.BUSINESS,
                 Name = "BUSINESS",
                 DisplayName = "Doanh Nghiệp (Business)",
-                MonthlyPriceVnd = 4990000,
-                MaxJobs = 50,
-                MaxCvViews = 500,
-                MaxRecruiters = 15,
-                AiScreening = true,
                 Highlights =
                 [
                     "Đăng tối đa 50 tin tuyển dụng mở rộng",
@@ -78,11 +64,6 @@ public class GetAvailablePlansQueryHandler : IRequestHandler<GetAvailablePlansQu
                 Plan = SubscriptionPlan.ENTERPRISE,
                 Name = "ENTERPRISE",
                 DisplayName = "Tập Đoàn (Enterprise)",
-                MonthlyPriceVnd = 9990000,
-                MaxJobs = 9999,
-                MaxCvViews = 2500,
-                MaxRecruiters = 50,
-                AiScreening = true,
                 Highlights =
                 [
                     "Đăng tin tuyển dụng KHÔNG GIỚI HẠN",
@@ -94,6 +75,17 @@ public class GetAvailablePlansQueryHandler : IRequestHandler<GetAvailablePlansQu
                 ]
             }
         };
+
+        // Giá và hạn mức lấy từ danh mục gói duy nhất (cùng nguồn với checkout, webhook và kiểm tra hạn mức)
+        foreach (var p in plans)
+        {
+            var limits = SubscriptionPlanCatalog.Get(p.Plan);
+            p.MonthlyPriceVnd = limits.MonthlyPriceVnd;
+            p.MaxJobs = limits.MaxJobs;
+            p.MaxCvViews = limits.MaxCvViews;
+            p.MaxRecruiters = limits.MaxRecruiters;
+            p.AiScreening = limits.AiScreening;
+        }
 
         return Task.FromResult(plans);
     }

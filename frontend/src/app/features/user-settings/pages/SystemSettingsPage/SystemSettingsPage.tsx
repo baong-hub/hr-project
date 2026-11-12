@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { userSettingService } from '../../services/user-setting.service';
-import { Settings, Server, Wrench, Shield, Save, CheckCircle, RefreshCw, PhoneCall } from 'lucide-react';
+import { Settings, Server, Wrench, Shield, Save, CheckCircle, RefreshCw, PhoneCall, Sparkles, MessageCircle, CreditCard, X } from 'lucide-react';
 import styles from './SystemSettingsPage.module.scss';
 
 interface ConfigItem {
@@ -10,7 +10,18 @@ interface ConfigItem {
   group?: string;
   description?: string;
   updatedAt: string;
+  /** Ô bí mật: API không bao giờ trả giá trị thật */
+  isSecret?: boolean;
+  /** Đã nhập giá trị trên phần mềm (đang được ưu tiên) */
+  hasValue?: boolean;
+  /** File cấu hình (.env/appsettings) có giá trị dự phòng */
+  hasFileFallback?: boolean;
 }
+
+// Nhóm tích hợp: ưu tiên giá trị nhập ở đây, để trống thì hệ thống dùng file cấu hình (.env)
+const INTEGRATION_PREFIXES = ['ai.', 'smtp.', 'zalo.', 'payment.'];
+const isIntegrationKey = (key: string) => INTEGRATION_PREFIXES.some((p) => key.startsWith(p));
+const BOOLEAN_KEYS = new Set(['smtp.enable_ssl', 'zalo.enabled', 'zalo.simulation_mode', 'callcenter.auto_close_popup', 'callcenter.enable_wrap_up', 'callcenter.enable_missed_call_task', 'callcenter.enable_recall_reminder', 'callcenter.enable_pitel_webhook']);
 
 interface ConfigGroup {
   groupName: string;
@@ -21,6 +32,8 @@ export const SystemSettingsPage = () => {
   const [groups, setGroups] = useState<ConfigGroup[]>([]);
   const [activeGroupName, setActiveGroupName] = useState<string>('System');
   const [formData, setFormData] = useState<Record<string, string>>({});
+  // Ô bí mật admin bấm "Xoá" để quay về dùng file cấu hình
+  const [clearKeys, setClearKeys] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -36,10 +49,12 @@ export const SystemSettingsPage = () => {
         const initialForm: Record<string, string> = {};
         fetchedGroups.forEach(g => {
           g.items.forEach(item => {
-            initialForm[item.configKey] = item.configValue ?? '';
+            // Ô bí mật luôn để trống: chỉ gửi khi admin nhập giá trị mới
+            initialForm[item.configKey] = item.isSecret ? '' : (item.configValue ?? '');
           });
         });
         setFormData(initialForm);
+        setClearKeys(new Set());
 
         if (fetchedGroups.length > 0 && !fetchedGroups.some(g => g.groupName === activeGroupName)) {
           setActiveGroupName(fetchedGroups[0].groupName);
@@ -74,7 +89,8 @@ export const SystemSettingsPage = () => {
     try {
       const itemsToUpdate = activeGroup.items.map(item => ({
         configKey: item.configKey,
-        configValue: formData[item.configKey] ?? ''
+        configValue: formData[item.configKey] ?? '',
+        clear: clearKeys.has(item.configKey)
       }));
 
       const response = await userSettingService.updateSystemConfigs(itemsToUpdate);
@@ -104,6 +120,9 @@ export const SystemSettingsPage = () => {
       case 'SMTP': return <Server size={18} />;
       case 'CALLCENTER': return <PhoneCall size={18} />;
       case 'BUSINESS': return <Wrench size={18} />;
+      case 'AI': return <Sparkles size={18} />;
+      case 'ZALO ZNS': return <MessageCircle size={18} />;
+      case 'THANH TOÁN': return <CreditCard size={18} />;
       default: return <Shield size={18} />;
     }
   };
@@ -154,9 +173,10 @@ export const SystemSettingsPage = () => {
       );
     }
 
-    if (key === 'smtp.enable_ssl' || key === 'callcenter.auto_close_popup' || key === 'callcenter.enable_wrap_up' || key === 'callcenter.enable_missed_call_task' || key === 'callcenter.enable_recall_reminder' || key === 'callcenter.enable_pitel_webhook') {
+    if (BOOLEAN_KEYS.has(key)) {
       return (
         <select value={value} onChange={e => handleChange(key, e.target.value)}>
+          {isIntegrationKey(key) && <option value="">Theo file cấu hình (.env)</option>}
           <option value="true">Bật (True)</option>
           <option value="false">Tắt (False)</option>
         </select>
@@ -173,14 +193,38 @@ export const SystemSettingsPage = () => {
       );
     }
 
-    if (key === 'smtp.password' || key === 'callcenter.pitel_secret_key' || key === 'callcenter.api_key') {
+    if (item.isSecret || key === 'callcenter.pitel_secret_key' || key === 'callcenter.api_key') {
+      const willClear = clearKeys.has(key);
       return (
-        <input
-          type="password"
-          value={value}
-          onChange={e => handleChange(key, e.target.value)}
-          placeholder={`Nhập ${item.description || item.configKey}...`}
-        />
+        <div className={styles.secretRow}>
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={value}
+            disabled={willClear}
+            onChange={e => handleChange(key, e.target.value)}
+            placeholder={willClear
+              ? 'Sẽ xoá khi lưu — quay về dùng file cấu hình'
+              : item.hasValue ? '•••••••• Đã lưu — để trống nếu không đổi' : 'Chưa nhập — dán giá trị mới vào đây'}
+          />
+          {item.hasValue && (
+            <button
+              type="button"
+              className={styles.clearBtn}
+              title={willClear ? 'Huỷ xoá' : 'Xoá giá trị đã lưu (dùng lại file cấu hình)'}
+              onClick={() => {
+                setClearKeys(prev => {
+                  const next = new Set(prev);
+                  if (next.has(key)) next.delete(key); else next.add(key);
+                  return next;
+                });
+                handleChange(key, '');
+              }}
+            >
+              <X size={14} /> {willClear ? 'Huỷ' : 'Xoá'}
+            </button>
+          )}
+        </div>
       );
     }
 
@@ -210,7 +254,7 @@ export const SystemSettingsPage = () => {
       <div className={styles.header}>
         <div>
           <h1 className={styles.title}>Cấu hình Hệ thống</h1>
-          <p className={styles.subtitle}>Quản lý và điều chỉnh các thông số thiết lập toàn hệ thống CRM</p>
+          <p className={styles.subtitle}>Quản lý các thông số toàn hệ thống. Với AI, SMTP, Zalo, Thanh toán: giá trị nhập ở đây được ưu tiên, để trống thì dùng file cấu hình (.env); có hiệu lực ngay sau khi lưu.</p>
         </div>
       </div>
 
@@ -263,6 +307,20 @@ export const SystemSettingsPage = () => {
                     </label>
                     <span className={styles.description}>Key: {item.configKey}</span>
                     {renderFieldInput(item)}
+                    {isIntegrationKey(item.configKey) && (() => {
+                      const typed = (formData[item.configKey] ?? '').trim() !== '';
+                      const fromApp = !clearKeys.has(item.configKey) && (item.isSecret ? (item.hasValue || typed) : typed);
+                      const cls = fromApp ? styles.sourceApp : item.hasFileFallback ? styles.sourceFile : styles.sourceNone;
+                      return (
+                        <span className={`${styles.sourceHint} ${cls}`}>
+                          {fromApp
+                            ? '● Đang dùng giá trị nhập trên phần mềm'
+                            : item.hasFileFallback
+                              ? '○ Để trống → đang dùng giá trị trong file cấu hình (.env)'
+                              : '○ Chưa cấu hình ở đâu — tính năng sẽ chạy chế độ dự phòng'}
+                        </span>
+                      );
+                    })()}
                   </div>
                 ))}
               </div>

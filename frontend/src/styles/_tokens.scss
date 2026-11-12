@@ -34,8 +34,8 @@
   --color-bg-subtle:           #F9FAFB;
   --color-bg-input:            #FFFFFF;
   --color-bg-hover:            rgba(0, 0, 0, 0.04);
-  --color-primary:             #2563EB;
-  --color-primary-hover:       #1D4ED8;
+  --color-primary:             #8c6b28;   /* Hành động chính = gold thương hiệu (chữ trắng đạt WCAG AA 4.8:1) */
+  --color-primary-hover:       #735720;
 
   /* === Text === */
   --color-text-primary:        #111827;
@@ -64,7 +64,7 @@
   --color-neutral-bg:          #F1F5F9;
 
   /* === Subtle Status Color Aliases === */
-  --color-primary-subtle:      #EFF6FF;
+  --color-primary-subtle:      #f9f6ef;
   --color-success-subtle:      #ECFDF5;
   --color-warning-subtle:      #FEF3C7;
   --color-danger-subtle:       #FEE2E2;
@@ -238,7 +238,9 @@ body.dark-mode {
   --color-neutral-bg:          rgba(148, 163, 184, 0.15);
 
   /* === Subtle Status Color Aliases in Dark Mode === */
-  --color-primary-subtle:      rgba(37, 99, 235, 0.15);
+  --color-primary-subtle:      rgba(201, 169, 97, 0.15);
+  --color-primary:             #a17c33;   /* Dark mode: đủ tương phản cho cả chữ trắng trên nút và link trên nền tối */
+  --color-primary-hover:       #b8923f;
   --color-success-subtle:      rgba(5, 150, 105, 0.15);
   --color-warning-subtle:      rgba(217, 119, 6, 0.15);
   --color-danger-subtle:       rgba(220, 38, 38, 0.15);

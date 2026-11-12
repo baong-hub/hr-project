@@ -11,6 +11,10 @@ public class UserPresenceHub(IUserPresenceService presenceService) : Hub
 {
     public async Task RegisterPresence(int userId)
     {
+        // Không tin userId client gửi lên: chỉ đăng ký presence cho chính user trong token
+        var claim = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (claim != userId.ToString()) throw new HubException("Forbidden");
+
         await presenceService.ConnectTabAsync(userId, Context.ConnectionId);
     }
 

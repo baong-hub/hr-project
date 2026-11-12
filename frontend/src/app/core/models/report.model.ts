@@ -37,6 +37,7 @@ export interface AdminSummary {
   totalApplications: number;
   activeJobs?: number;
   activeJobsRate?: number;
+  totalJobsAllTime?: number;
   candidatesTrendPercentage?: number;
   companiesTrendPercentage?: number;
   jobsTrendPercentage?: number;

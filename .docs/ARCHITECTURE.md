@@ -35,7 +35,7 @@
   7. Việc làm đã lưu & tương tác ứng viên (`saved_jobs`).
   8. Hệ thống thông báo đẩy & lịch sử thông báo (`notifications`).
   9. Thống kê & Báo cáo (`reports`).
-- **Các nhóm nghiệp vụ cũ (CRM/HIS)**: Bị loại bỏ hoàn toàn khỏi hệ thống mới để tập trung 100% vào nghiệp vụ tuyển dụng.
+- **Phạm vi nghiệp vụ**: Hệ thống tập trung 100% vào nghiệp vụ tuyển dụng & tìm việc.
 
 ---
 
@@ -241,5 +241,5 @@ Luồng chuyển đổi trạng thái của Đơn ứng tuyển (Ứng viên ứ
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
-| 1.0 | 2026-08-19 | IT Team | Chuyển đổi toàn diện từ CRM Getfly sang hệ thống Tuyển dụng & Tìm việc trực tuyến |
+| 1.0 | 2026-08-19 | IT Team | Khởi tạo kiến trúc hệ thống Tuyển dụng & Tìm việc trực tuyến |
 | 1.1 | 2026-08-19 | IT Team | Bổ sung các phân hệ: `companies` (Trang doanh nghiệp), `saved_jobs` (Việc làm đã lưu) và `notifications` (Hệ thống thông báo đẩy real-time SignalR) |

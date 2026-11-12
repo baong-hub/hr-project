@@ -1,13 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { User, GetUsersParams } from '../../models/user.model';
 import { userService } from '../../services/user.service';
 import { Button } from '../../../../shared/ui/Button/Button';
 import { UserFormModal } from '../../components/UserFormModal/UserFormModal';
 import { UserResetPasswordModal } from '../../components/UserResetPasswordModal/UserResetPasswordModal';
-import { ViewPasswordModal } from '../../components/ViewPasswordModal/ViewPasswordModal';
 import { ActiveSessionsModal } from '../../components/ActiveSessionsModal/ActiveSessionsModal';
-import { Edit, Key, Trash2, UserPlus, RefreshCw, ShieldAlert, Monitor, Eye } from 'lucide-react';
+import { Edit, Key, Trash2, UserPlus, RefreshCw, ShieldAlert, Monitor } from 'lucide-react';
 import styles from './UserManagementPage.module.scss';
 
 export const UserManagementPage = () => {
@@ -15,31 +14,47 @@ export const UserManagementPage = () => {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(false);
   const [params, setParams] = useState<GetUsersParams>({ page: 1, pageSize: 20, keyword: '' });
+  const [keywordInput, setKeywordInput] = useState('');
+  const [total, setTotal] = useState(0);
+  const requestIdRef = useRef(0);
 
   // Modals state
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isResetPassOpen, setIsResetPassOpen] = useState(false);
-  const [isViewPasswordOpen, setIsViewPasswordOpen] = useState(false);
   const [isActiveSessionsOpen, setIsActiveSessionsOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | undefined>(undefined);
   const [targetSessionUserId, setTargetSessionUserId] = useState<number | undefined>(undefined);
   const [targetSessionUserName, setTargetSessionUserName] = useState<string | undefined>(undefined);
 
   const loadUsers = async () => {
+    // Bỏ qua phản hồi cũ khi gõ nhanh / đổi trang liên tục
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     try {
-      const response = await userService.getAll(params);
+      const response = await userService.getAll({ ...params, keyword: params.keyword?.trim() || undefined });
+      if (requestId !== requestIdRef.current) return;
       if (response.success) {
         setUsers(response.data.items);
+        setTotal(response.data.meta?.total ?? response.data.items.length);
       }
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadUsers();
   }, [params]);
+
+  // Debounce ô tìm kiếm, đổi từ khóa thì quay về trang 1
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setParams(prev => (prev.keyword === keywordInput ? prev : { ...prev, keyword: keywordInput, page: 1 }));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [keywordInput]);
+
+  const totalPages = Math.max(1, Math.ceil(total / params.pageSize));
 
   const handleAdd = () => {
     setSelectedUser(undefined);
@@ -62,11 +77,6 @@ export const UserManagementPage = () => {
   const handleResetPass = (user: User) => {
     setSelectedUser(user);
     setIsResetPassOpen(true);
-  };
-
-  const handleViewPassword = (user: User) => {
-    setSelectedUser(user);
-    setIsViewPasswordOpen(true);
   };
 
   const handleOpenUserSessions = (user?: User) => {
@@ -109,8 +119,9 @@ export const UserManagementPage = () => {
           <input 
             type="text" 
             placeholder={t('user.search_placeholder') || 'Tìm kiếm tài khoản, họ tên...'} 
-            value={params.keyword}
-            onChange={(e) => setParams({...params, keyword: e.target.value, page: 1})}
+            value={keywordInput}
+            onChange={(e) => setKeywordInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') setParams(prev => ({ ...prev, keyword: keywordInput, page: 1 })); }}
           />
         </div>
         <Button variant="secondary" onClick={loadUsers} icon={<RefreshCw size={18} />}>{t('common.refresh') || 'Làm mới'}</Button>
@@ -168,7 +179,6 @@ export const UserManagementPage = () => {
                     </td>
                     <td className={styles.actions}>
                       <button onClick={() => handleOpenUserSessions(u)} title="Giám sát phiên & Đăng xuất từ xa"><Monitor size={16} /></button>
-                      <button onClick={() => handleViewPassword(u)} title="Xem mật khẩu"><Eye size={16} /></button>
                       <button onClick={() => handleEdit(u)} title={t('common.edit') || 'Sửa thông tin'}><Edit size={16} /></button>
                       <button onClick={() => handleResetPass(u)} title={t('user.reset_password') || 'Đặt lại mật khẩu'}><Key size={16} /></button>
                       <button onClick={() => handleDelete(u.id)} title={t('user.disable') || 'Vô hiệu hóa'} className={styles.deleteBtn}><Trash2 size={16} /></button>
@@ -181,6 +191,28 @@ export const UserManagementPage = () => {
                 )}
               </tbody>
             </table>
+          </div>
+        )}
+        {total > 0 && (
+          <div className={styles.pagination}>
+            <span>Hiển thị {users.length} / {total} tài khoản</span>
+            <div className={styles.paginationButtons}>
+              <button
+                type="button"
+                disabled={params.page <= 1 || loading}
+                onClick={() => setParams(prev => ({ ...prev, page: prev.page - 1 }))}
+              >
+                ‹ Trước
+              </button>
+              <span>Trang {params.page} / {totalPages}</span>
+              <button
+                type="button"
+                disabled={params.page >= totalPages || loading}
+                onClick={() => setParams(prev => ({ ...prev, page: prev.page + 1 }))}
+              >
+                Sau ›
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -200,13 +232,6 @@ export const UserManagementPage = () => {
         username={selectedUser?.username}
       />
       
-      <ViewPasswordModal
-        isOpen={isViewPasswordOpen}
-        onClose={() => setIsViewPasswordOpen(false)}
-        userId={selectedUser?.id}
-        username={selectedUser?.username}
-      />
-
       <ActiveSessionsModal
         isOpen={isActiveSessionsOpen}
         onClose={() => setIsActiveSessionsOpen(false)}

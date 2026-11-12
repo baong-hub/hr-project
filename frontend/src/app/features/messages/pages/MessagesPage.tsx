@@ -6,6 +6,7 @@ import { authService } from '../../../core/services/auth.service';
 import { chatSignalRService } from '../../../core/services/signalr.service';
 import { messagesService, type ConversationItem, type ChatMessageItem, type ConversationDetail } from '../services/messages.service';
 import { toast } from '../../../core/services/toast.service';
+import { normalizeText } from '../../../core/services/meta.service';
 import styles from './MessagesPage.module.scss';
 
 export const MessagesPage: React.FC = () => {
@@ -156,15 +157,17 @@ export const MessagesPage: React.FC = () => {
   };
 
   // Filter conversations
-  const filteredConversations = conversations.filter(c => {
-    const partnerName = isCandidate ? c.companyName || c.employerName : c.candidateName;
-    const term = search.toLowerCase();
-    return (
-      partnerName?.toLowerCase().includes(term) ||
-      c.jobTitle?.toLowerCase().includes(term) ||
-      c.lastMessageContent?.toLowerCase().includes(term)
-    );
-  });
+  // Ô trống: hiện tất cả; so khớp không phân biệt hoa/thường, có/không dấu
+  const searchTerm = normalizeText(search);
+  const filteredConversations = searchTerm
+    ? conversations.filter(c => {
+        const fields = isCandidate
+          ? [c.companyName, c.employerName]
+          : [c.candidateName];
+        fields.push(c.jobTitle, c.lastMessageContent, ...(c.appliedJobs?.map(j => j.jobTitle) ?? []));
+        return fields.some(f => !!f && normalizeText(f).includes(searchTerm));
+      })
+    : conversations;
 
   const getPartnerInfo = (c: ConversationItem | ConversationDetail) => {
     const jobCount = c.appliedJobs?.length || (c.jobTitle ? 1 : 0);
@@ -181,7 +184,7 @@ export const MessagesPage: React.FC = () => {
         name,
         subText: jobCount > 1 
           ? `${jobCount} ${t('messages.applied_jobs_label', { count: jobCount, defaultValue: 'vị trí ứng tuyển' })}` 
-          : (c.jobTitle ? `${t('jobs.job_desc', 'Vị trí')}: ${c.jobTitle}` : 'Nhà tuyển dụng'),
+          : (c.jobTitle ? `${t('messages.position', 'Vị trí')}: ${c.jobTitle}` : 'Nhà tuyển dụng'),
         avatar: c.employerAvatar,
         initial: companyInitials
       };
@@ -287,7 +290,7 @@ export const MessagesPage: React.FC = () => {
                       </div>
                     ) : null}
                     <div className={styles.previewRow}>
-                      <p className={styles.lastMessage}>{c.lastMessageContent || t('common.loading', 'Bắt đầu trò chuyện')}</p>
+                      <p className={styles.lastMessage}>{c.lastMessageContent || t('messages.start_chat', 'Bắt đầu trò chuyện')}</p>
                       {c.unreadCount > 0 && (
                         <span className={styles.unreadBadge}>{c.unreadCount}</span>
                       )}

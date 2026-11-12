@@ -13,7 +13,8 @@ namespace HR.Application.Companies.Commands.VerifyCompany;
 public record VerifyCompanyCommand(int CompanyId, string Action, string? TaxCode = null) : IRequest<CompanyDto>;
 
 public class VerifyCompanyCommandHandler(
-    IApplicationDbContext context) : IRequestHandler<VerifyCompanyCommand, CompanyDto>
+    IApplicationDbContext context,
+    ICurrentUserService currentUserService) : IRequestHandler<VerifyCompanyCommand, CompanyDto>
 {
     public async Task<CompanyDto> Handle(VerifyCompanyCommand request, CancellationToken cancellationToken)
     {
@@ -26,7 +27,17 @@ public class VerifyCompanyCommandHandler(
         }
 
         var act = request.Action.Trim().ToUpperInvariant();
-        if (act == "REQUEST_VERIFICATION" || act == "REQUEST")
+        var isRequest = act == "REQUEST_VERIFICATION" || act == "REQUEST";
+        if (!currentUserService.IsAdmin)
+        {
+            // Duyệt / từ chối là quyền kiểm duyệt của Admin; NTD chỉ được GỬI YÊU CẦU cho chính công ty mình
+            var userId = currentUserService.UserId;
+            var ownsCompany = await context.Employers.AnyAsync(e => e.UserId == userId && e.CompanyId == company.Id, cancellationToken);
+            if (!isRequest || !ownsCompany)
+                throw new ForbiddenException("COMPANY_VERIFY_FORBIDDEN", "Bạn không có quyền thực hiện thao tác xác minh này.");
+        }
+
+        if (isRequest)
         {
             if (!string.IsNullOrWhiteSpace(request.TaxCode))
             {
