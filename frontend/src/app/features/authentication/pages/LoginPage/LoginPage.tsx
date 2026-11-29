@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { Mail, Lock, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, Loader2, AlertCircle, User, Building2, ArrowRight } from 'lucide-react';
 import { authService } from '../../../../core/services/auth.service';
 import styles from './LoginPage.module.scss';
 import logoImg from '@/assets/logo.png';
@@ -14,6 +14,7 @@ export const LoginPage: React.FC = () => {
   const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showRegisterChoice, setShowRegisterChoice] = useState(false);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -170,16 +171,47 @@ export const LoginPage: React.FC = () => {
 
           {/* Footer links */}
           <div className={styles.authLinksFooter}>
-            <span className={styles.authFooterText}>
-              Chưa có tài khoản?{' '}
-              <Link to="/auth/register/candidate" className={styles.authLinkHighlight}>
-                Đăng ký Ứng viên
-              </Link>
-              {' hoặc '}
-              <Link to="/auth/register/employer" className={styles.authLinkHighlight}>
-                Đăng ký Nhà tuyển dụng
-              </Link>
-            </span>
+            <div className={styles.authFooterText}>
+              <span>Chưa có tài khoản? </span>
+              <button
+                type="button"
+                onClick={() => setShowRegisterChoice((prev) => !prev)}
+                className={styles.authLinkHighlightBtn}
+                aria-expanded={showRegisterChoice}
+              >
+                Đăng ký tài khoản mới
+              </button>
+            </div>
+
+            {/* Khi nhấp vào đăng ký tài khoản mới hiện ra 2 dòng cho ứng viên và nhà tuyển dụng */}
+            {showRegisterChoice && (
+              <div className={styles.registerChoiceBox}>
+                <Link to="/auth/register/candidate" className={styles.registerChoiceItem}>
+                  <div className={`${styles.choiceIcon} ${styles.iconCandidate}`}>
+                    <User size={18} />
+                  </div>
+                  <div className={styles.choiceDetails}>
+                    <div className={styles.choiceTitle}>Đăng ký Ứng viên</div>
+                    <div className={styles.choiceDesc}>Dành cho người tìm việc làm & nộp hồ sơ</div>
+                  </div>
+                  <ArrowRight size={16} className={styles.choiceArrow} />
+                </Link>
+
+                <div className={styles.choiceDivider} />
+
+                <Link to="/auth/register/employer" className={styles.registerChoiceItem}>
+                  <div className={`${styles.choiceIcon} ${styles.iconEmployer}`}>
+                    <Building2 size={18} />
+                  </div>
+                  <div className={styles.choiceDetails}>
+                    <div className={styles.choiceTitle}>Đăng ký Nhà tuyển dụng</div>
+                    <div className={styles.choiceDesc}>Dành cho doanh nghiệp đăng tin & tuyển dụng</div>
+                  </div>
+                  <ArrowRight size={16} className={styles.choiceArrow} />
+                </Link>
+              </div>
+            )}
+
             <p className={styles.copyright}>
               © 2026 HR Portal. Kết nối cơ hội nghề nghiệp.
             </p>

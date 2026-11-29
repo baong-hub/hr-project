@@ -7,6 +7,7 @@ import { userRoleRoutes } from './features/user-role/routes';
 
 // Auth Module Pages
 import { LoginPage } from './features/authentication/pages/LoginPage/LoginPage';
+const RegisterChoicePage = React.lazy(() => import('./features/authentication/pages/RegisterChoicePage/RegisterChoicePage').then(m => ({ default: m.RegisterChoicePage })));
 const RegisterCandidatePage = React.lazy(() => import('./features/authentication/pages/RegisterCandidatePage/RegisterCandidatePage').then(m => ({ default: m.RegisterCandidatePage })));
 const RegisterEmployerPage = React.lazy(() => import('./features/authentication/pages/RegisterEmployerPage/RegisterEmployerPage').then(m => ({ default: m.RegisterEmployerPage })));
 const VerifyEmailPage = React.lazy(() => import('./features/authentication/pages/VerifyEmailPage/VerifyEmailPage').then(m => ({ default: m.VerifyEmailPage })));
@@ -207,6 +208,13 @@ export const AppRoutes: React.FC = () => {
           <LoginPage />
         </GuestRoute>
       } />
+      <Route path="/auth/register" element={
+        <React.Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--color-text-muted)' }}>Đang tải...</div>}>
+          <GuestRoute>
+            <RegisterChoicePage />
+          </GuestRoute>
+        </React.Suspense>
+      } />
       <Route path="/auth/register/candidate" element={
         <React.Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--color-text-muted)' }}>Đang tải...</div>}>
           <GuestRoute>
@@ -235,7 +243,7 @@ export const AppRoutes: React.FC = () => {
 
       {/* Shortcuts & Redirects */}
       <Route path="/login" element={<Navigate to="/auth/login" replace />} />
-      <Route path="/register" element={<Navigate to="/auth/register/candidate" replace />} />
+      <Route path="/register" element={<Navigate to="/auth/register" replace />} />
       <Route path="/verify-email" element={<Navigate to="/auth/verify-email" replace />} />
       <Route path="/reset-password" element={<Navigate to="/auth/reset-password" replace />} />
 

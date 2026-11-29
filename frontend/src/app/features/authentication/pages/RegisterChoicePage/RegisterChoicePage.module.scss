@@ -1,0 +1,224 @@
+.choiceContainer {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--spacing-xl) var(--spacing-md);
+  background-color: var(--color-bg-page, #f8fafc);
+}
+
+.choiceCard {
+  width: 100%;
+  max-width: 760px;
+  background-color: var(--color-bg-card, #ffffff);
+  border: 1px solid var(--color-border-default, #e2e8f0);
+  border-radius: var(--radius-xl, 16px);
+  padding: 40px 36px;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.02);
+}
+
+.brandRow {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--spacing-lg, 16px);
+}
+
+.brandLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+
+.brandLogo {
+  height: 36px;
+  width: auto;
+}
+
+.brandName {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--color-text-primary, #0f172a);
+  letter-spacing: -0.02em;
+}
+
+.headerText {
+  text-align: center;
+  margin-bottom: 32px;
+}
+
+.title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: var(--color-text-primary, #0f172a);
+  margin-bottom: 8px;
+}
+
+.subtitle {
+  font-size: 0.975rem;
+  color: var(--color-text-secondary, #64748b);
+  max-width: 540px;
+  margin: 0 auto;
+  line-height: 1.5;
+}
+
+.optionsList {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-bottom: 28px;
+}
+
+.optionCard {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 22px 24px;
+  border-radius: var(--radius-lg, 12px);
+  border: 2px solid var(--color-border-default, #e2e8f0);
+  background-color: var(--color-bg-card, #ffffff);
+  text-decoration: none;
+  transition: all 0.2s ease-in-out;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--color-primary, #0284c7);
+    box-shadow: 0 8px 20px -4px rgba(2, 132, 199, 0.12);
+    transform: translateY(-2px);
+
+    .arrowIcon {
+      transform: translateX(4px);
+      color: var(--color-primary, #0284c7);
+    }
+  }
+}
+
+.iconWrapper {
+  width: 60px;
+  height: 60px;
+  border-radius: var(--radius-md, 10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.candidateIcon {
+  background-color: rgba(2, 132, 199, 0.1);
+  color: #0284c7;
+}
+
+.employerIcon {
+  background-color: rgba(16, 185, 129, 0.1);
+  color: #10b981;
+}
+
+.optionContent {
+  flex: 1;
+}
+
+.optionHeader {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.optionTitle {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--color-text-primary, #0f172a);
+  margin: 0;
+}
+
+.badge {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.badgeCandidate {
+  background-color: #e0f2fe;
+  color: #0369a1;
+}
+
+.badgeEmployer {
+  background-color: #d1fae5;
+  color: #047857;
+}
+
+.optionDescription {
+  font-size: 0.875rem;
+  color: var(--color-text-secondary, #64748b);
+  line-height: 1.45;
+  margin: 0 0 10px 0;
+}
+
+.featureList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  li {
+    font-size: 0.8rem;
+    color: var(--color-text-muted, #94a3b8);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    svg {
+      color: var(--color-success, #10b981);
+      flex-shrink: 0;
+    }
+  }
+}
+
+.arrowWrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 8px;
+}
+
+.arrowIcon {
+  color: var(--color-text-muted, #94a3b8);
+  transition: all 0.2s ease-in-out;
+}
+
+.footerRow {
+  text-align: center;
+  font-size: 0.925rem;
+  color: var(--color-text-secondary, #64748b);
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-subtle, #f1f5f9);
+}
+
+.loginLink {
+  color: var(--color-primary, #0284c7);
+  font-weight: 600;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+@media (max-width: 640px) {
+  .choiceCard {
+    padding: 24px 18px;
+  }
+
+  .optionCard {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+
+  .arrowWrapper {
+    display: none;
+  }
+}

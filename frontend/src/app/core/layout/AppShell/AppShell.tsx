@@ -6,7 +6,10 @@ import {
   ChevronRight,
   MessageSquare,
   Bookmark,
-  Users
+  Users,
+  User,
+  Building2,
+  ChevronDown
 } from 'lucide-react';
 import { Sidebar } from '../Sidebar/Sidebar';
 import { authService } from '../../services/auth.service';
@@ -30,6 +33,8 @@ export const AppShell: React.FC = () => {
   const [collapsed, setCollapsed] = useState(false);
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
+  const [showRegisterDropdown, setShowRegisterDropdown] = useState(false);
+  const registerDropdownRef = useRef<HTMLDivElement>(null);
 
   // Mobile / tablet (< 1024px, khớp breakpoint trong SCSS): sidebar thành drawer ẩn, mở bằng hamburger
   const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 1023px)').matches);
@@ -45,10 +50,11 @@ export const AppShell: React.FC = () => {
   }, []);
   const toggleNav = () => (isMobile ? setMobileNavOpen((o) => !o) : setCollapsed((c) => !c));
 
-  // Đóng drawer + menu tài khoản khi chuyển trang
+  // Đóng drawer + menu tài khoản + menu đăng ký khi chuyển trang
   useEffect(() => {
     setMobileNavOpen(false);
     setShowProfileDropdown(false);
+    setShowRegisterDropdown(false);
   }, [location.pathname]);
 
   // Đóng menu tài khoản khi bấm ra ngoài
@@ -60,6 +66,18 @@ export const AppShell: React.FC = () => {
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [showProfileDropdown]);
+
+  // Đóng menu đăng ký khi bấm ra ngoài
+  useEffect(() => {
+    if (!showRegisterDropdown) return;
+    const onDown = (e: MouseEvent) => {
+      if (registerDropdownRef.current && !registerDropdownRef.current.contains(e.target as Node)) {
+        setShowRegisterDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [showRegisterDropdown]);
   const [currentUser, setCurrentUser] = useState<any>(() => authService.getUser());
   const [isAuth, setIsAuth] = useState<boolean>(() => authService.isAuthenticated());
 
@@ -190,12 +208,54 @@ export const AppShell: React.FC = () => {
                 >
                   {t('auth.submit_login', 'Đăng nhập')}
                 </Link>
-                <Link
-                  to="/auth/register/candidate"
-                  className={styles.registerBtn}
-                >
-                  {t('auth.register', 'Đăng ký')}
-                </Link>
+                <div className={styles.registerDropdownWrapper} ref={registerDropdownRef}>
+                  <button
+                    type="button"
+                    onClick={() => setShowRegisterDropdown((prev) => !prev)}
+                    className={styles.registerBtn}
+                    aria-expanded={showRegisterDropdown}
+                    aria-haspopup="true"
+                  >
+                    <span>{t('auth.register', 'Đăng ký')}</span>
+                    <ChevronDown size={14} className={`${styles.dropdownChevron} ${showRegisterDropdown ? styles.chevronOpen : ''}`} />
+                  </button>
+
+                  {showRegisterDropdown && (
+                    <div className={styles.registerDropdownMenu} role="menu">
+                      <Link
+                        to="/auth/register/candidate"
+                        className={styles.registerMenuItem}
+                        role="menuitem"
+                        onClick={() => setShowRegisterDropdown(false)}
+                      >
+                        <div className={`${styles.menuItemIcon} ${styles.iconCandidate}`}>
+                          <User size={18} />
+                        </div>
+                        <div className={styles.menuItemText}>
+                          <div className={styles.menuItemTitle}>Đăng ký Ứng viên</div>
+                          <div className={styles.menuItemSubtitle}>Dành cho người tìm việc làm</div>
+                        </div>
+                      </Link>
+
+                      <div className={styles.menuDivider} />
+
+                      <Link
+                        to="/auth/register/employer"
+                        className={styles.registerMenuItem}
+                        role="menuitem"
+                        onClick={() => setShowRegisterDropdown(false)}
+                      >
+                        <div className={`${styles.menuItemIcon} ${styles.iconEmployer}`}>
+                          <Building2 size={18} />
+                        </div>
+                        <div className={styles.menuItemText}>
+                          <div className={styles.menuItemTitle}>Đăng ký Nhà tuyển dụng</div>
+                          <div className={styles.menuItemSubtitle}>Dành cho doanh nghiệp đăng tin</div>
+                        </div>
+                      </Link>
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
               <>

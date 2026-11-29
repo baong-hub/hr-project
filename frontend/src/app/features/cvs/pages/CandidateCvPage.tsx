@@ -80,15 +80,19 @@ export const CandidateCvPage: React.FC = () => {
   
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     setDragOver(true);
   };
 
-  const handleDragLeave = () => {
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
     setDragOver(false);
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     setDragOver(false);
     
     if (cvs.length >= 5) {
@@ -111,8 +115,10 @@ export const CandidateCvPage: React.FC = () => {
     setError(null);
     setSuccess(null);
 
-    // Mime format validation
-    if (file.type !== 'application/pdf' && !file.name.endsWith('.pdf')) {
+    // Mime format validation (hỗ trợ .pdf và .PDF)
+    const isPdfExt = file.name.toLowerCase().endsWith('.pdf');
+    const isPdfMime = file.type === 'application/pdf' || file.type === 'application/x-pdf';
+    if (!isPdfExt && !isPdfMime) {
       setError('Chỉ chấp nhận tệp tin định dạng PDF.');
       setSelectedFile(null);
       return;
