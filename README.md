@@ -2,6 +2,9 @@
 
 [![CI](https://github.com/baong-hub/hr-project/actions/workflows/ci.yml/badge.svg)](https://github.com/baong-hub/hr-project/actions/workflows/ci.yml)
 [![CD](https://github.com/baong-hub/hr-project/actions/workflows/cd.yml/badge.svg?branch=main)](https://github.com/baong-hub/hr-project/actions/workflows/cd.yml)
+[![Live demo](https://img.shields.io/badge/Live%20demo-hr--portal.olm--cirius.ts.net-2ea44f?logo=googlechrome&logoColor=white)](https://hr-portal.olm-cirius.ts.net)
+
+**🌐 Dùng thử ngay:** **<https://hr-portal.olm-cirius.ts.net>**
 
 Backend ASP.NET Core (.NET 10, Clean Architecture, MySQL) + Frontend React/Vite, đóng gói bằng Docker Compose.
 
