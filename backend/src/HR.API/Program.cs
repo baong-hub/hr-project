@@ -72,10 +72,31 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
     });
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new Microsoft.OpenApi.OpenApiInfo
+    {
+        Title = "HR Portal API",
+        Version = "v1",
+        Description = "API tuyển dụng HR Portal. Đăng nhập qua POST /api/v1/auth/login, bấm Authorize và dán accessToken để thử các endpoint có phân quyền (RBAC)."
+    });
+
+    // Nút "Authorize" trên Swagger UI: gửi header Authorization: Bearer <JWT>
+    options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
+    {
+        Type = Microsoft.OpenApi.SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        Description = "Access token lấy từ POST /api/v1/auth/login (chỉ dán token, không kèm chữ Bearer)."
+    });
+    options.AddSecurityRequirement(document => new Microsoft.OpenApi.OpenApiSecurityRequirement
+    {
+        [new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer", document)] = []
+    });
+});
 
 builder.Services.AddResponseCaching();
-builder.Services.AddAuthorization();
+// Authorization (RBAC: policy "Permission:<mã>" + PermissionAuthorizationHandler) đăng ký trong AddInfrastructure
 
 // Add Layers
 builder.Services.AddApplication();
@@ -84,6 +105,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 // Add SignalR
 builder.Services.AddSignalR();
 builder.Services.AddScoped<HR.Application.Common.Interfaces.INotificationSender, HR.API.Services.NotificationSender>();
+builder.Services.AddSingleton<HR.Application.Common.Interfaces.IRealtimeUserNotifier, HR.API.Services.RealtimeUserNotifier>();
 
 // Cấu hình CORS siết chặt theo domain được phép thay vì Allow-All
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
@@ -96,6 +118,7 @@ builder.Services.AddCors(options =>
         policy.WithOrigins(allowedOrigins)
               .AllowAnyHeader()
               .AllowAnyMethod()
+              .WithExposedHeaders("X-Auth-Reason") // client đọc được lý do 401 (permissions-changed)
               .AllowCredentials();
     });
 });

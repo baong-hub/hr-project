@@ -8,6 +8,11 @@ import { ErrorBoundary } from './shared/ui/ErrorBoundary/ErrorBoundary';
 
 import { CookieConsentBanner } from './shared/components/CookieConsentBanner';
 import { PwaInstallBanner } from './shared/components/PwaInstallBanner';
+import { AppUpdateBanner } from './shared/components/AppUpdateBanner';
+import { realtimeAuthService } from './core/services/realtime-auth.service';
+
+// Nhận thay đổi quyền realtime (SignalR): tự refresh token + menu, không bắt đăng nhập lại
+realtimeAuthService.init();
 
 function App() {
   return (
@@ -20,6 +25,7 @@ function App() {
             <AppRoutes />
             <CookieConsentBanner />
             <PwaInstallBanner />
+            <AppUpdateBanner />
           </Router>
         </ThemeProvider>
       </ErrorBoundary>

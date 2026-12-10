@@ -62,10 +62,8 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResultDto>
         var session = _context.StartSession(_currentUserService, user.Id, refreshTokenValue, refreshToken.ExpiresAt);
 
         // Get Permissions
-        var permissions = await _context.RolePermissions
-            .Where(rp => rp.RoleId == user.RoleId)
-            .Select(rp => rp.Permission.Code)
-            .ToListAsync(cancellationToken);
+        var permissions = await _context.GetEffectivePermissionCodesAsync(user, cancellationToken); // mọi vai trò đang kích hoạt
+        var roleNames = await _context.GetActiveRoleNamesAsync(user, cancellationToken);
 
         // Generate Access Token
         var accessToken = _jwtService.GenerateToken(
@@ -74,11 +72,12 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResultDto>
             siteId: 0,
             allowedSiteIds: Array.Empty<int>(),
             minRoleLevel: await _context.GetMinRoleLevelAsync(user, cancellationToken),
-            roles: new[] { user.Role.Name },
+            roles: roleNames,
             permissions: permissions,
             staffId: null,
             sessionId: session.SessionId,
-            accountType: null
+            accountType: null,
+            permissionsVersion: session.PermissionsVersion
         );
 
         await _context.SaveChangesAsync(cancellationToken);

@@ -47,7 +47,7 @@ public class GetAuthorizedMenusQueryHandler(IApplicationDbContext context, ICurr
             }
         }
         
-        bool isSuperAdmin = roles.Contains("Super Admin") || roles.Contains("super_admin") || userId == 1;
+        bool isSuperAdmin = roles.Contains("Super Admin") || roles.Contains("super_admin"); // không hard-code theo id user
 
         if (!userPermissionIds.Any() && !isSuperAdmin)
         {

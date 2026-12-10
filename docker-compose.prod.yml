@@ -1,0 +1,16 @@
+# Override cho máy chủ triển khai (CD): dùng image đã được pipeline build & đẩy lên GitHub Container Registry
+# thay vì build lại trên server.
+#
+#   IMAGE_REGISTRY=ghcr.io/<owner>/hr-project IMAGE_TAG=latest \
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml pull hr-api hr-frontend
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build
+services:
+  hr-api:
+    image: ${IMAGE_REGISTRY:?Cần IMAGE_REGISTRY, vd. ghcr.io/owner/hr-project}/hr-api:${IMAGE_TAG:-latest}
+    pull_policy: always
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+
+  hr-frontend:
+    image: ${IMAGE_REGISTRY:?Cần IMAGE_REGISTRY, vd. ghcr.io/owner/hr-project}/hr-frontend:${IMAGE_TAG:-latest}
+    pull_policy: always

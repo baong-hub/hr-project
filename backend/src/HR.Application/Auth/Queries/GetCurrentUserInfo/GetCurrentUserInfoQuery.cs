@@ -1,3 +1,4 @@
+using HR.Application.Common.Helpers;
 using HR.Application.Auth.Dtos;
 using HR.Application.Common.Exceptions;
 using HR.Application.Common.Interfaces;
@@ -24,10 +25,7 @@ public class GetCurrentUserInfoQueryHandler(IApplicationDbContext context, ICurr
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken)
             ?? throw new UnauthorizedException("AUTH_USER_NOT_FOUND", "Không tìm thấy tài khoản đăng nhập.");
 
-        var permissions = await context.RolePermissions
-            .Where(rp => rp.RoleId == user.RoleId)
-            .Select(rp => rp.Permission.Code)
-            .ToListAsync(cancellationToken);
+        var permissions = await context.GetEffectivePermissionCodesAsync(user, cancellationToken);
 
         return new UserInfoDto
         {

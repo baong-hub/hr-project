@@ -492,5 +492,14 @@
     "VALIDATION_FAILED": "Validation failed.",
     "FORBIDDEN": "You do not have permission to perform this action.",
     "NOT_FOUND": "Requested resource was not found."
+  },
+  "appUpdate": {
+    "newVersionTitle": "A new version is available",
+    "newVersionDesc": "HR Portal has been updated. Load the latest version to get new features and fixes.",
+    "updateNow": "Update now",
+    "later": "Later",
+    "permissionsTitle": "Your access has been updated",
+    "permissionsDesc": "An administrator changed your roles or permissions. The menu has been refreshed; reload the page so the current screen reflects your new access.",
+    "reloadPage": "Reload page"
   }
 }

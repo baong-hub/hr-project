@@ -11,6 +11,11 @@ namespace HR.Infrastructure;
 
 public static class DependencyInjection
 {
+    /// <summary>Header trên 401 cho client biết lý do (vd. "permissions-changed": chỉ cần refresh token, không cần đăng nhập lại).</summary>
+    public const string AuthReasonHeader = "X-Auth-Reason";
+    public const string AuthReasonPermissionsChanged = "permissions-changed";
+    private const string AuthReasonItemKey = "__auth_reason";
+
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         var connectionString = configuration.GetConnectionString("DefaultConnection");
@@ -116,12 +121,30 @@ public static class DependencyInjection
                     if (!string.IsNullOrEmpty(sidClaim))
                     {
                         var sessionValidationService = context.HttpContext.RequestServices.GetRequiredService<ISessionValidationService>();
-                        var isRevoked = await sessionValidationService.IsSessionRevokedAsync(sidClaim, context.HttpContext.RequestAborted);
-                        if (isRevoked)
+                        var state = await sessionValidationService.GetSessionStateAsync(sidClaim, context.HttpContext.RequestAborted);
+                        if (state?.IsRevoked == true)
                         {
                             context.Fail("Session has been revoked.");
+                            return;
+                        }
+
+                        // Quyền / vai trò đã đổi sau khi cấp token: token cũ mang claim quyền cũ -> từ chối,
+                        // client refresh (refresh token vẫn hợp lệ) để nhận quyền mới, không phải đăng nhập lại.
+                        var tokenVersion = int.TryParse(context.Principal?.FindFirst("pv")?.Value, out var pv) ? pv : 0;
+                        if (state != null && tokenVersion < state.PermissionsVersion)
+                        {
+                            context.HttpContext.Items[AuthReasonItemKey] = AuthReasonPermissionsChanged;
+                            context.Fail("Permissions have changed.");
                         }
                     }
+                },
+                OnChallenge = context =>
+                {
+                    if (context.HttpContext.Items.TryGetValue(AuthReasonItemKey, out var reason) && reason is string r)
+                    {
+                        context.Response.Headers[AuthReasonHeader] = r;
+                    }
+                    return Task.CompletedTask;
                 }
             };
         });
@@ -132,6 +155,14 @@ public static class DependencyInjection
         services.AddSingleton<IUrlSigner, HR.Infrastructure.Security.UrlSigner>();
         services.AddSingleton<IUserPresenceService, HR.Infrastructure.Services.UserPresenceService>();
         services.AddSingleton<ISessionValidationService, HR.Infrastructure.Services.SessionValidationService>();
+
+        // RBAC: Policy-based Authorization theo Permission ([RequirePermission] -> policy "Permission:<mã>")
+        services.AddAuthorization();
+        services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider,
+            HR.Infrastructure.Security.Authorization.PermissionPolicyProvider>();
+        // Scoped: handler dùng ICurrentUserService (scoped theo request)
+        services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler,
+            HR.Infrastructure.Security.Authorization.PermissionAuthorizationHandler>();
 
         // Background worker service replacing Hangfire
         services.AddHostedService<HR.Infrastructure.Services.HRBackgroundWorkerService>();

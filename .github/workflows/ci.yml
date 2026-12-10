@@ -1,58 +1,202 @@
-name: HR Portal CI/CD Pipeline
+name: CI
 
+# CI chạy cho Pull Request và nhánh develop. Nhánh main được kiểm tra bởi cd.yml (gọi lại workflow này qua
+# workflow_call) để bước build & push image CHỈ chạy khi toàn bộ CI đã PASS (needs: ci).
 on:
-  push:
-    branches: [ main, master, develop ]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, develop]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # PR: huỷ lần chạy cũ khi có commit mới. Các trường hợp khác (gồm khi được cd.yml gọi): không gộp nhóm.
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.ref) || format('ci-{0}', github.run_id) }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
-  backend-ci:
-    name: Backend Build & Unit Tests (.NET 10)
+  backend:
+    name: Backend - build, unit & integration tests (.NET 10)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
     steps:
-      - name: Checkout Code
+      - name: Checkout ma nguon
         uses: actions/checkout@v4
 
-      - name: Setup .NET SDK
+      - name: Cai dat .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: "10.0.x"
 
-      - name: Restore Dependencies
-        run: dotnet restore backend/HR.slnx
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('backend/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
 
-      - name: Build Backend Solution
-        run: dotnet build backend/HR.slnx --configuration Release --no-restore
+      - name: Restore
+        run: dotnet restore HR.slnx
 
-      - name: Run Backend Unit Tests
-        run: dotnet test backend/tests/HR.UnitTests/HR.UnitTests.csproj --configuration Release --no-build --verbosity normal
+      - name: Build
+        run: dotnet build HR.slnx --configuration Release --no-restore
 
-      - name: Run Backend Integration Tests (Testcontainers MySQL)
-        run: dotnet test backend/tests/HR.IntegrationTests/HR.IntegrationTests.csproj --configuration Release --no-build --verbosity normal
+      - name: Unit tests (xUnit + NSubstitute) + coverage
+        run: >
+          dotnet test tests/HR.UnitTests/HR.UnitTests.csproj --configuration Release --no-build
+          --logger "trx;LogFileName=unit-tests.trx" --logger "console;verbosity=normal"
+          --collect:"XPlat Code Coverage" --results-directory ../TestResults/unit
 
-  frontend-ci:
-    name: Frontend Lint & Build (React 19 + Vite)
+      - name: Integration / API tests (WebApplicationFactory + Testcontainers MySQL) + coverage
+        run: >
+          dotnet test tests/HR.IntegrationTests/HR.IntegrationTests.csproj --configuration Release --no-build
+          --logger "trx;LogFileName=integration-tests.trx" --logger "console;verbosity=normal"
+          --collect:"XPlat Code Coverage" --results-directory ../TestResults/integration
+
+      - name: Bao cao code coverage
+        if: always()
+        run: |
+          dotnet tool update --global dotnet-reportgenerator-globaltool
+          reportgenerator \
+            -reports:"../TestResults/**/coverage.cobertura.xml" \
+            -targetdir:"../TestResults/coverage-report" \
+            -reporttypes:"Html;MarkdownSummaryGithub" \
+            -assemblyfilters:"+HR.*;-HR.UnitTests;-HR.IntegrationTests" \
+            -classfilters:"-HR.Infrastructure.Migrations.*"
+          cat ../TestResults/coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Luu ket qua test va coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: TestResults/
+          retention-days: 14
+
+  frontend:
+    name: Frontend - lint & build (React + Vite)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
     steps:
-      - name: Checkout Code
+      - name: Checkout ma nguon
         uses: actions/checkout@v4
 
-      - name: Setup Node.js Environment
+      - name: Cai dat Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
-          cache-dependency-path: 'frontend/package-lock.json'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
-      - name: Install Frontend Dependencies
-        working-directory: ./frontend
+      - name: Cai dat thu vien
         run: npm ci --legacy-peer-deps
 
-      - name: Lint Frontend
-        working-directory: ./frontend
+      - name: Lint
         run: npm run lint
 
-      - name: Build Frontend Application
-        working-directory: ./frontend
+      - name: Type-check & build
         run: npm run build
+
+  api-tests:
+    name: API tests (Newman) & load smoke test (k6) tren Docker Compose
+    needs: backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      API_BASE_URL: http://localhost:5000
+    steps:
+      - name: Checkout ma nguon
+        uses: actions/checkout@v4
+
+      - name: Tao file .env voi bi mat ngau nhien cho lan chay nay
+        run: |
+          ADMIN_SEED_PASSWORD="Ci@$(openssl rand -hex 12)"
+          echo "::add-mask::$ADMIN_SEED_PASSWORD"
+          echo "ADMIN_SEED_PASSWORD=$ADMIN_SEED_PASSWORD" >> "$GITHUB_ENV"
+          {
+            echo "MYSQL_ROOT_PASSWORD=$(openssl rand -hex 16)"
+            echo "DB_PASSWORD=$(openssl rand -hex 16)"
+            echo "JWT_KEY=$(openssl rand -hex 32)"
+            echo "ENCRYPTION_KEY=$(openssl rand -hex 32)"
+            echo "PAYMENT_WEBHOOK_SECRET=$(openssl rand -hex 32)"
+            echo "ADMIN_SEED_PASSWORD=$ADMIN_SEED_PASSWORD"
+          } > .env
+
+      - name: Khoi dong MySQL + API (Production build)
+        run: docker compose up -d --build --wait --wait-timeout 300 mysql hr-api
+
+      - name: Chay Postman collection bang Newman
+        run: |
+          mkdir -p api-test-results
+          npx --yes newman@6 run backend/tests/api/postman/HR-Portal.postman_collection.json \
+            -e backend/tests/api/postman/local.postman_environment.json \
+            --env-var "baseUrl=$API_BASE_URL" \
+            --env-var "adminPassword=$ADMIN_SEED_PASSWORD" \
+            --reporters cli,junit \
+            --reporter-junit-export api-test-results/newman.xml
+
+      - name: Load smoke test bang k6
+        run: |
+          docker run --rm --network host \
+            -v "$PWD/backend/tests/load:/scripts:ro" \
+            grafana/k6:latest run -e BASE_URL="$API_BASE_URL" -e PROFILE=smoke /scripts/k6-public-api.js \
+            2>&1 | tee api-test-results/k6-summary.txt
+          exit "${PIPESTATUS[0]}"
+
+      - name: Log API khi that bai
+        if: failure()
+        run: docker compose logs --no-color --tail=300 hr-api mysql
+
+      - name: Luu ket qua API test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-test-results
+          path: api-test-results/
+          retention-days: 14
+
+      - name: Don dep
+        if: always()
+        run: docker compose down -v
+
+  docker-build:
+    name: Kiem tra build Docker image (${{ matrix.image }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: hr-api
+            context: ./backend
+          - image: hr-frontend
+            context: ./frontend
+    steps:
+      - name: Checkout ma nguon
+        uses: actions/checkout@v4
+
+      - name: Thiet lap Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image (khong push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}

@@ -39,10 +39,9 @@ public static class TestDatabaseHelper
 
     /// <summary>
     /// Makes sure the app's real roles/permissions exist, by running the app's own <see cref="DataSeeder"/>.
-    /// Program.cs already runs it at startup, but on a fresh database it currently crashes (SeedCompaniesAsync
-    /// needs the "Nhà tuyển dụng" role before SeedRolesAndPermissionsAsync creates it), leaving no roles at all.
-    /// We pre-create exactly the role levels/roles the seeder itself would create (same names and levels) and
-    /// re-run it, so permissions and role permissions still come from the app's single source of truth.
+    /// Program.cs already runs it at startup (roles/permissions are seeded before companies); pre-creating the
+    /// role levels/roles with the seeder's own names and levels and re-running it keeps the fixture independent
+    /// of startup ordering, while permissions and role permissions still come from the app's single source of truth.
     /// </summary>
     public static async Task EnsureReferenceDataAsync(IServiceProvider services)
     {

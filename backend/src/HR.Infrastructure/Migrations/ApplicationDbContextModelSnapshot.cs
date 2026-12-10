@@ -3674,6 +3674,10 @@ namespace HR.Infrastructure.Migrations
                         .HasColumnType("datetime(6)")
                         .HasColumnName("last_active_at");
 
+                    b.Property<int>("PermissionsVersion")
+                        .HasColumnType("int")
+                        .HasColumnName("permissions_version");
+
                     b.Property<string>("RefreshToken")
                         .HasMaxLength(64)
                         .HasColumnType("varchar(64)")

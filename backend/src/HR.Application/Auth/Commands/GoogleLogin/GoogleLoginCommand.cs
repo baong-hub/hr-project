@@ -197,10 +197,8 @@ public class GoogleLoginCommandHandler(
         var session = context.StartSession(currentUserService, user.Id, refreshTokenValue, refreshToken.ExpiresAt);
 
         // Lấy danh sách Permissions
-        var permissions = await context.RolePermissions
-            .Where(rp => rp.RoleId == user.RoleId)
-            .Select(rp => rp.Permission.Code)
-            .ToListAsync(cancellationToken);
+        var permissions = await context.GetEffectivePermissionCodesAsync(user, cancellationToken); // mọi vai trò đang kích hoạt
+        var roleNames = await context.GetActiveRoleNamesAsync(user, cancellationToken);
 
         // Sinh JWT Access Token
         var accessToken = jwtService.GenerateToken(
@@ -209,11 +207,12 @@ public class GoogleLoginCommandHandler(
             siteId: user.SiteId,
             allowedSiteIds: Array.Empty<int>(),
             minRoleLevel: await context.GetMinRoleLevelAsync(user, cancellationToken),
-            roles: new[] { user.Role.Name },
+            roles: roleNames,
             permissions: permissions,
             staffId: null,
             sessionId: session.SessionId,
-            accountType: user.AccountType.ToString()
+            accountType: user.AccountType.ToString(),
+            permissionsVersion: session.PermissionsVersion
         );
 
         await context.SaveChangesAsync(cancellationToken);

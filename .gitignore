@@ -50,3 +50,8 @@ backend/src/HR.API/wwwroot/recordings/*
 
 # OS/Docker
 docker-compose.override.yml
+
+# Ket qua test / coverage / API test
+TestResults/
+coverage-report/
+api-test-results/

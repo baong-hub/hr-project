@@ -55,6 +55,31 @@ public static class UserSessionHelper
         foreach (var t in tokens) t.IsRevoked = true;
     }
 
+    /// <summary>
+    /// Quyền của nhiều user vừa thay đổi (đổi vai trò, sửa quyền của vai trò, vô hiệu hoá vai trò): tăng
+    /// PermissionsVersion của mọi phiên còn hiệu lực. Access token cũ (claim "pv" thấp hơn) bị từ chối với
+    /// header X-Auth-Reason: permissions-changed; client gọi /auth/refresh (refresh token vẫn hợp lệ) để nhận
+    /// token mang quyền mới - KHÔNG phải đăng nhập lại. Không gọi SaveChanges; trả về các SessionId để xoá
+    /// cache SAU khi lưu (ISessionValidationService.InvalidateSessionCache).
+    /// </summary>
+    public static async Task<List<string>> BumpPermissionsVersionAsync(this IApplicationDbContext context,
+        IReadOnlyCollection<int> userIds, CancellationToken cancellationToken)
+    {
+        if (userIds.Count == 0) return [];
+
+        var now = DateTime.Now;
+        var sessions = await context.UserSessions
+            .Where(s => userIds.Contains(s.UserId) && !s.IsRevoked)
+            .ToListAsync(cancellationToken);
+        foreach (var s in sessions)
+        {
+            s.PermissionsVersion++;
+            s.UpdatedAt = now;
+        }
+
+        return sessions.Select(s => s.SessionId).ToList();
+    }
+
     private static string? DescribeDevice(string? userAgent)
     {
         if (string.IsNullOrWhiteSpace(userAgent)) return null;

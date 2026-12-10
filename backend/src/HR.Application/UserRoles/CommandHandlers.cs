@@ -1,4 +1,5 @@
 using HR.Application.Common.Exceptions;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Domain.Entities;
 using HR.Domain.Enums;
@@ -44,7 +45,12 @@ public class CreateRoleCommandHandler(IApplicationDbContext context, ICurrentUse
     }
 }
 
-public class UpdateRoleCommandHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
+
+public class UpdateRoleCommandHandler(
+    IApplicationDbContext context,
+    ICurrentUserService currentUserService,
+    ISessionValidationService sessionValidationService,
+    IRealtimeUserNotifier realtimeNotifier)
     : IRequestHandler<UpdateRoleCommand>
 {
     public async Task Handle(UpdateRoleCommand request, CancellationToken cancellationToken)
@@ -78,10 +84,21 @@ public class UpdateRoleCommandHandler(IApplicationDbContext context, ICurrentUse
         await context.SaveChangesAsync(cancellationToken);
 
         if (oldName != role.Name)
-            context.RoleChangeLogs.Add(new RoleChangeLog { RoleId = role.Id, UserId = currentUserService.UserId, Username = currentUserService.Username ?? "system", Action = RoleChangeAction.ROLE_UPDATED, OldValue = oldName, NewValue = role.Name });
+            context.RoleChangeLogs.Add(RbacChangeHelper.Log(currentUserService, role.Id, RoleChangeAction.ROLE_UPDATED, oldName, role.Name));
 
         if (oldActive != role.IsActive)
-            context.RoleChangeLogs.Add(new RoleChangeLog { RoleId = role.Id, UserId = currentUserService.UserId, Username = currentUserService.Username ?? "system", Action = role.IsActive ? RoleChangeAction.ROLE_ACTIVATED : RoleChangeAction.ROLE_DEACTIVATED });
+            context.RoleChangeLogs.Add(RbacChangeHelper.Log(currentUserService, role.Id, role.IsActive ? RoleChangeAction.ROLE_ACTIVATED : RoleChangeAction.ROLE_DEACTIVATED));
+
+        if (oldLevel != role.Level)
+            context.RoleChangeLogs.Add(RbacChangeHelper.Log(currentUserService, role.Id, RoleChangeAction.ROLE_UPDATED, $"Level {oldLevel}", $"Level {role.Level}"));
+
+        // Bật/tắt vai trò hoặc đổi cấp làm thay đổi quyền hiệu lực của mọi thành viên: đồng bộ lại và thu hồi token cũ
+        if (oldActive != role.IsActive || oldLevel != role.Level)
+        {
+            var memberIds = await RbacChangeHelper.GetRoleMemberIdsAsync(context, role.Id, cancellationToken);
+            await RbacChangeHelper.ApplyPermissionChangeAsync(context, sessionValidationService, realtimeNotifier, memberIds, cancellationToken);
+            return;
+        }
 
         await context.SaveChangesAsync(cancellationToken);
     }
@@ -121,7 +138,11 @@ public class DeleteRoleCommandHandler(IApplicationDbContext context, ICurrentUse
     }
 }
 
-public class AssignRolePermissionsCommandHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
+public class AssignRolePermissionsCommandHandler(
+    IApplicationDbContext context,
+    ICurrentUserService currentUserService,
+    ISessionValidationService sessionValidationService,
+    IRealtimeUserNotifier realtimeNotifier)
     : IRequestHandler<AssignRolePermissionsCommand>
 {
     public async Task Handle(AssignRolePermissionsCommand request, CancellationToken cancellationToken)
@@ -132,72 +153,60 @@ public class AssignRolePermissionsCommandHandler(IApplicationDbContext context, 
         if (role.Name == "Super Admin")
             throw new ForbiddenException("ROLE_SYSTEM_PROTECTED");
 
+        // Hierarchical RBAC: chỉ phân quyền cho vai trò cấp THẤP hơn mình (không tự nâng quyền cho vai trò của chính mình / cấp trên)
+        if (!currentUserService.IsSuperAdmin && role.Level <= currentUserService.MinRoleLevel)
+            throw new ForbiddenException("ROLE_LEVEL_INVALID", "Bạn chỉ được phân quyền cho vai trò có cấp thấp hơn cấp của bạn.");
+
+        var requestedPermissionIds = request.Permissions.Select(p => p.PermissionId).Distinct().ToList();
+        var knownPermissionIds = await context.Permissions
+            .Where(p => requestedPermissionIds.Contains(p.Id))
+            .Select(p => p.Id)
+            .ToListAsync(cancellationToken);
+        var unknown = requestedPermissionIds.Except(knownPermissionIds).ToList();
+        if (unknown.Count > 0)
+            throw new NotFoundException("PERMISSION_NOT_FOUND", $"Không tìm thấy quyền: {string.Join(", ", unknown)}");
+
         // Transactional replace
         var existing = await context.RolePermissions
             .Where(x => x.RoleId == request.RoleId)
             .ToListAsync(cancellationToken);
 
-        context.RolePermissions.RemoveRange(existing);
+        var oldKeys = existing.Select(x => (x.PermissionId, x.DataScope)).ToHashSet();
+        var newKeys = request.Permissions.Select(p => (p.PermissionId, p.DataScope)).ToHashSet();
 
-        foreach (var p in request.Permissions)
+        context.RolePermissions.RemoveRange(existing);
+        foreach (var (permissionId, dataScope) in newKeys)
         {
             context.RolePermissions.Add(new RolePermission
             {
                 RoleId = request.RoleId,
-                PermissionId = p.PermissionId,
-                DataScope = p.DataScope
+                PermissionId = permissionId,
+                DataScope = dataScope
             });
         }
 
-        context.RoleChangeLogs.Add(new RoleChangeLog
+        // Audit log: ghi rõ quyền nào được thêm / thu hồi
+        var added = newKeys.Except(oldKeys).ToList();
+        var revoked = oldKeys.Except(newKeys).ToList();
+        if (added.Count > 0)
+            context.RoleChangeLogs.Add(RbacChangeHelper.Log(currentUserService, role.Id, RoleChangeAction.PERMISSION_ASSIGNED,
+                newValue: string.Join(",", added.Select(k => $"{k.PermissionId}#{k.DataScope}")),
+                reason: $"Updated {newKeys.Count} permissions"));
+        if (revoked.Count > 0)
+            context.RoleChangeLogs.Add(RbacChangeHelper.Log(currentUserService, role.Id, RoleChangeAction.PERMISSION_REVOKED,
+                oldValue: string.Join(",", revoked.Select(k => $"{k.PermissionId}#{k.DataScope}"))));
+
+        if (added.Count == 0 && revoked.Count == 0)
         {
-            RoleId = role.Id,
-            UserId = currentUserService.UserId,
-            Username = currentUserService.Username ?? "system",
-            Action = RoleChangeAction.PERMISSION_ASSIGNED,
-            Reason = $"Updated {request.Permissions.Count} permissions"
-        });
-
-        // Tự động re-sync user_permissions cho tất cả các user sở hữu role này
-        var affectedUserIds = await context.UserRoles
-            .Where(ur => ur.RoleId == request.RoleId)
-            .Select(ur => ur.UserId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-
-        foreach (var userId in affectedUserIds)
-        {
-            var userRoleIds = await context.UserRoles
-                .Where(ur => ur.UserId == userId)
-                .Select(ur => ur.RoleId)
-                .ToListAsync(cancellationToken);
-
-            var userRolePerms = await context.RolePermissions
-                .Where(rp => userRoleIds.Contains(rp.RoleId))
-                .ToListAsync(cancellationToken);
-
-            var existingUserPerms = await context.UserPermissions
-                .Where(up => up.UserId == userId)
-                .ToListAsync(cancellationToken);
-
-            context.UserPermissions.RemoveRange(existingUserPerms);
-
-            var permissionsToAssign = userRolePerms
-                .GroupBy(rp => rp.PermissionId)
-                .Select(g => new UserPermission
-                {
-                    UserId = userId,
-                    PermissionId = g.Key,
-                    DataScope = g.Min(rp => rp.DataScope)
-                });
-
-            foreach (var up in permissionsToAssign)
-            {
-                context.UserPermissions.Add(up);
-            }
+            await context.SaveChangesAsync(cancellationToken);
+            return;
         }
 
+        // Lưu RolePermissions trước để bước đồng bộ user_permissions đọc đúng dữ liệu mới
         await context.SaveChangesAsync(cancellationToken);
+
+        var memberIds = await RbacChangeHelper.GetRoleMemberIdsAsync(context, role.Id, cancellationToken);
+        await RbacChangeHelper.ApplyPermissionChangeAsync(context, sessionValidationService, realtimeNotifier, memberIds, cancellationToken);
     }
 }
 
@@ -252,7 +261,11 @@ public class CloneRoleCommandHandler(IApplicationDbContext context, ICurrentUser
     }
 }
 
-public class AssignUserRolesCommandHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
+public class AssignUserRolesCommandHandler(
+    IApplicationDbContext context,
+    ICurrentUserService currentUserService,
+    ISessionValidationService sessionValidationService,
+    IRealtimeUserNotifier realtimeNotifier)
     : IRequestHandler<AssignUserRolesCommand>
 {
     public async Task Handle(AssignUserRolesCommand request, CancellationToken cancellationToken)
@@ -266,12 +279,17 @@ public class AssignUserRolesCommandHandler(IApplicationDbContext context, ICurre
             throw new ForbiddenException("Bạn không có quyền gán vai trò cho nhân viên thuộc site khác.");
         }
 
-        if (request.RoleIds.Count == 0)
+        var roleIds = request.RoleIds.Distinct().ToList();
+        if (roleIds.Count == 0)
             throw new ValidationException(new Dictionary<string, string[]> { { "RoleIds", new[] { "Nhân viên phải có ít nhất 1 vai trò." } } });
 
         var requestedRoles = await context.Roles
-            .Where(r => request.RoleIds.Contains(r.Id))
+            .Where(r => roleIds.Contains(r.Id))
             .ToListAsync(cancellationToken);
+
+        var missing = roleIds.Except(requestedRoles.Select(r => r.Id)).ToList();
+        if (missing.Count > 0)
+            throw new NotFoundException("ROLE_NOT_FOUND", $"Không tìm thấy vai trò: {string.Join(", ", missing)}");
 
         // Validation: Không được gán role có cấp cao hơn cấp của người thực hiện
         var invalidRoles = requestedRoles.Where(r => r.Level < currentUserService.MinRoleLevel).ToList();
@@ -281,43 +299,44 @@ public class AssignUserRolesCommandHandler(IApplicationDbContext context, ICurre
             throw new ForbiddenException("ROLE_LEVEL_INVALID", $"Bạn không có quyền gán các vai trò có cấp cao hơn cấp của bạn: {roleNames}");
         }
 
+        // Hierarchical RBAC: không được đổi vai trò của người có cấp cao hơn mình (vd. hạ quyền Super Admin)
+        await RbacChangeHelper.EnsureCanManageUserAsync(context, currentUserService, user, cancellationToken);
+
         var existing = await context.UserRoles.Where(x => x.UserId == request.UserId).ToListAsync(cancellationToken);
-        context.UserRoles.RemoveRange(existing);
+        var oldRoleIds = existing.Select(x => x.RoleId).ToHashSet();
 
-        foreach (var roleId in request.RoleIds)
+        context.UserRoles.RemoveRange(existing.Where(x => !roleIds.Contains(x.RoleId)));
+        foreach (var roleId in roleIds.Where(id => !oldRoleIds.Contains(id)))
         {
-            context.UserRoles.Add(new HR.Domain.Entities.UserRole { UserId = (int)request.UserId, RoleId = roleId });
+            context.UserRoles.Add(new UserRole { UserId = request.UserId, RoleId = roleId });
         }
 
-        // Cập nhật lại user_permissions dựa vào các role mới được gán
-        var existingUserPerms = await context.UserPermissions
-            .Where(x => x.UserId == request.UserId)
-            .ToListAsync(cancellationToken);
-        context.UserPermissions.RemoveRange(existingUserPerms);
-
-        var rolePermissions = await context.RolePermissions
-            .Where(rp => request.RoleIds.Contains(rp.RoleId))
-            .ToListAsync(cancellationToken);
-
-        var permissionsToAssign = rolePermissions
-            .GroupBy(rp => rp.PermissionId)
-            .Select(g => new UserPermission
-            {
-                UserId = request.UserId,
-                PermissionId = g.Key,
-                DataScope = g.Min(rp => rp.DataScope)
-            });
-
-        foreach (var up in permissionsToAssign)
+        // Vai trò chính (users.role_id) phải nằm trong danh sách mới, nếu không quyền của vai trò cũ vẫn còn trong token
+        if (!roleIds.Contains(user.RoleId))
         {
-            context.UserPermissions.Add(up);
+            user.RoleId = requestedRoles.OrderBy(r => r.Level).ThenBy(r => r.Id).First().Id;
         }
+
+        // Audit log: ai gán / thu hồi vai trò gì, cho ai, khi nào
+        var target = $"User #{user.Id} ({user.Email})";
+        foreach (var roleId in roleIds.Where(id => !oldRoleIds.Contains(id)))
+            context.RoleChangeLogs.Add(RbacChangeHelper.Log(currentUserService, roleId, RoleChangeAction.USER_ASSIGNED, newValue: target));
+        foreach (var roleId in oldRoleIds.Where(id => !roleIds.Contains(id)))
+            context.RoleChangeLogs.Add(RbacChangeHelper.Log(currentUserService, roleId, RoleChangeAction.USER_REVOKED, oldValue: target));
 
         await context.SaveChangesAsync(cancellationToken);
+
+        if (oldRoleIds.SetEquals(roleIds)) return;
+
+        await RbacChangeHelper.ApplyPermissionChangeAsync(context, sessionValidationService, realtimeNotifier, [user.Id], cancellationToken);
     }
 }
 
-public class AssignUsersToRoleCommandHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
+public class AssignUsersToRoleCommandHandler(
+    IApplicationDbContext context,
+    ICurrentUserService currentUserService,
+    ISessionValidationService sessionValidationService,
+    IRealtimeUserNotifier realtimeNotifier)
     : IRequestHandler<AssignUsersToRoleCommand>
 {
     public async Task Handle(AssignUsersToRoleCommand request, CancellationToken cancellationToken)
@@ -330,34 +349,144 @@ public class AssignUsersToRoleCommandHandler(IApplicationDbContext context, ICur
             throw new ForbiddenException("ROLE_LEVEL_INVALID", "Bạn không có quyền gán người dùng vào vai trò có cấp cao hơn cấp của bạn.");
 
         var scope = currentUserService.GetDataScope("user-role:assign");
-        
+        var siteId = currentUserService.SiteId;
+
         var existing = await context.UserRoles
             .Include(ur => ur.User)
             .Where(x => x.RoleId == request.RoleId)
             .ToListAsync(cancellationToken);
 
+        // Phạm vi SITE: chỉ quản lý thành viên thuộc chi nhánh của mình
+        var managedExisting = scope == DataScope.SITE
+            ? existing.Where(ur => ur.User.SiteId == siteId).ToList()
+            : existing;
+
+        var requestedIds = request.UserIds.Distinct().ToList();
+        var requestedUsers = await context.Users
+            .Where(u => requestedIds.Contains(u.Id))
+            .ToListAsync(cancellationToken);
         if (scope == DataScope.SITE)
+            requestedUsers = requestedUsers.Where(u => u.SiteId == siteId).ToList();
+
+        var requestedUserIds = requestedUsers.Select(u => u.Id).ToHashSet();
+        var removed = managedExisting.Where(ur => !requestedUserIds.Contains(ur.UserId)).ToList();
+        var currentMemberIds = existing.Select(ur => ur.UserId).ToHashSet();
+        var addedUsers = requestedUsers.Where(u => !currentMemberIds.Contains(u.Id)).ToList();
+
+        // Hierarchical RBAC: không đổi vai trò của người có cấp cao hơn mình
+        foreach (var u in addedUsers)
+            await RbacChangeHelper.EnsureCanManageUserAsync(context, currentUserService, u, cancellationToken);
+        foreach (var ur in removed)
+            await RbacChangeHelper.EnsureCanManageUserAsync(context, currentUserService, ur.User, cancellationToken);
+
+        // Người bị gỡ khỏi vai trò phải còn ít nhất 1 vai trò; nếu đây là vai trò chính thì chuyển sang vai trò còn lại cao nhất
+        foreach (var ur in removed)
         {
-            var siteId = currentUserService.SiteId;
-            var toRemove = existing.Where(ur => ur.User.SiteId == siteId).ToList();
-            context.UserRoles.RemoveRange(toRemove);
-        }
-        else
-        {
-            context.UserRoles.RemoveRange(existing);
+            var remaining = await context.UserRoles
+                .Where(x => x.UserId == ur.UserId && x.RoleId != role.Id)
+                .Select(x => new { x.RoleId, x.Role.Level })
+                .OrderBy(x => x.Level).ThenBy(x => x.RoleId)
+                .ToListAsync(cancellationToken);
+            if (remaining.Count == 0)
+                throw new ConflictException("USER_LAST_ROLE", $"Không thể gỡ vai trò cuối cùng của {ur.User.Email}: nhân viên phải có ít nhất 1 vai trò.");
+
+            if (ur.User.RoleId == role.Id)
+                ur.User.RoleId = remaining[0].RoleId;
         }
 
-        foreach (var userId in request.UserIds)
+        context.UserRoles.RemoveRange(removed);
+        foreach (var u in addedUsers)
         {
-            var user = await context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
-            if (user == null) continue;
-
-            if (scope == DataScope.SITE && user.SiteId != currentUserService.SiteId) continue;
-
-            context.UserRoles.Add(new HR.Domain.Entities.UserRole { UserId = userId, RoleId = request.RoleId });
+            context.UserRoles.Add(new UserRole { UserId = u.Id, RoleId = role.Id });
         }
+
+        foreach (var u in addedUsers)
+            context.RoleChangeLogs.Add(RbacChangeHelper.Log(currentUserService, role.Id, RoleChangeAction.USER_ASSIGNED, newValue: $"User #{u.Id} ({u.Email})"));
+        foreach (var ur in removed)
+            context.RoleChangeLogs.Add(RbacChangeHelper.Log(currentUserService, role.Id, RoleChangeAction.USER_REVOKED, oldValue: $"User #{ur.UserId} ({ur.User.Email})"));
 
         await context.SaveChangesAsync(cancellationToken);
+
+        var affected = addedUsers.Select(u => u.Id).Concat(removed.Select(ur => ur.UserId)).Distinct().ToList();
+        if (affected.Count == 0) return;
+
+        await RbacChangeHelper.ApplyPermissionChangeAsync(context, sessionValidationService, realtimeNotifier, affected, cancellationToken);
     }
 }
 
+/// <summary>
+/// Các bước dùng chung khi quyền hiệu lực của user thay đổi (RBAC): audit log, kiểm tra phân cấp,
+/// đồng bộ user_permissions và thu hồi phiên để token mang quyền cũ không còn dùng được.
+/// </summary>
+internal static class RbacChangeHelper
+{
+    public static RoleChangeLog Log(ICurrentUserService currentUser, int roleId, RoleChangeAction action,
+        string? oldValue = null, string? newValue = null, string? reason = null) => new()
+    {
+        RoleId = roleId,
+        UserId = currentUser.UserId,
+        Username = currentUser.Username ?? "system",
+        Action = action,
+        OldValue = oldValue,
+        NewValue = newValue,
+        Reason = reason
+    };
+
+    /// <summary>Thành viên của vai trò: có trong user_roles hoặc nhận vai trò này làm vai trò chính.</summary>
+    public static async Task<List<int>> GetRoleMemberIdsAsync(IApplicationDbContext context, int roleId, CancellationToken cancellationToken)
+    {
+        var viaUserRoles = await context.UserRoles.Where(ur => ur.RoleId == roleId).Select(ur => ur.UserId).ToListAsync(cancellationToken);
+        var viaPrimary = await context.Users.Where(u => u.RoleId == roleId).Select(u => u.Id).ToListAsync(cancellationToken);
+        return viaUserRoles.Concat(viaPrimary).Distinct().ToList();
+    }
+
+    /// <summary>Không cho người cấp thấp hơn thay đổi vai trò của người cấp cao hơn (Super Admin được phép tất cả).</summary>
+    public static async Task EnsureCanManageUserAsync(IApplicationDbContext context, ICurrentUserService currentUser, User target, CancellationToken cancellationToken)
+    {
+        if (currentUser.IsSuperAdmin) return;
+
+        var targetRoleIds = await context.UserRoles.Where(ur => ur.UserId == target.Id).Select(ur => ur.RoleId).ToListAsync(cancellationToken);
+        targetRoleIds.Add(target.RoleId);
+        var targetLevel = await context.Roles
+            .Where(r => targetRoleIds.Contains(r.Id) && r.IsActive)
+            .Select(r => (int?)r.Level)
+            .MinAsync(cancellationToken);
+
+        if (targetLevel.HasValue && targetLevel.Value < currentUser.MinRoleLevel)
+            throw new ForbiddenException("ROLE_LEVEL_INVALID", $"Bạn không có quyền thay đổi vai trò của {target.Email} (cấp cao hơn cấp của bạn).");
+    }
+
+    /// <summary>
+    /// Đồng bộ user_permissions của các user bị ảnh hưởng, tăng PermissionsVersion mọi phiên của họ (kể cả phiên của
+    /// người đang thao tác nếu tự đổi quyền mình), xoá cache phiên sau khi lưu rồi đẩy "PermissionsChanged" qua SignalR.
+    /// Không thu hồi phiên / refresh token: client refresh token là nhận quyền mới, không phải đăng nhập lại.
+    /// </summary>
+    public static async Task ApplyPermissionChangeAsync(IApplicationDbContext context, ISessionValidationService sessionValidation,
+        IRealtimeUserNotifier realtimeNotifier, IReadOnlyCollection<int> userIds, CancellationToken cancellationToken)
+    {
+        if (userIds.Count == 0)
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        var users = await context.Users.Where(u => userIds.Contains(u.Id)).Select(u => new { u.Id, u.RoleId }).ToListAsync(cancellationToken);
+        var userRoles = await context.UserRoles.Where(ur => userIds.Contains(ur.UserId)).Select(ur => new { ur.UserId, ur.RoleId }).ToListAsync(cancellationToken);
+        var rolesByUser = userRoles.ToLookup(x => x.UserId, x => x.RoleId);
+
+        foreach (var u in users)
+        {
+            var roleIds = rolesByUser[u.Id].Append(u.RoleId).Distinct().ToList();
+            await context.RebuildUserPermissionsAsync(u.Id, roleIds, cancellationToken);
+        }
+
+        var bumpedSessionIds = await context.BumpPermissionsVersionAsync(userIds, cancellationToken);
+
+        await context.SaveChangesAsync(cancellationToken);
+
+        foreach (var sessionId in bumpedSessionIds)
+            sessionValidation.InvalidateSessionCache(sessionId);
+
+        await realtimeNotifier.NotifyPermissionsChangedAsync(userIds, cancellationToken);
+    }
+}

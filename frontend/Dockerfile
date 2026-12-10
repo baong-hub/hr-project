@@ -9,6 +9,10 @@ RUN npm install --legacy-peer-deps
 # Copy all frontend files
 COPY . .
 
+# Ma phien ban ban build (git SHA tu CI/CD) -> /version.json, de client dang mo ban cu hien nut "Cap nhat"
+ARG APP_VERSION=
+ENV APP_VERSION=$APP_VERSION
+
 # Build Vite application to /app/dist
 RUN npm run build
 

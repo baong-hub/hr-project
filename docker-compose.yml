@@ -60,6 +60,8 @@ services:
       - JWT__Issuer=${JWT_ISSUER:-HR.API}
       - JWT__Audience=${JWT_AUDIENCE:-HR.Frontend}
       - Security__EncryptionKey=${ENCRYPTION_KEY:-}
+      # Production chỉ tạo tài khoản admin@hr.local khi có biến này (xem DataSeeder.SeedAdminUserAsync)
+      - ADMIN_SEED_PASSWORD=${ADMIN_SEED_PASSWORD:-}
       - Payment__WebhookSecret=${PAYMENT_WEBHOOK_SECRET:-}
       - Frontend__BaseUrl=${FRONTEND_BASE_URL:-http://localhost}
       - Gemini__ApiKey=${GEMINI_API_KEY:-}

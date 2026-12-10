@@ -10,7 +10,7 @@ namespace HR.Infrastructure.Services;
 public class JwtService(IConfiguration configuration) : IJwtService
 {
     public string GenerateToken(int userId, string username, int siteId,
-        IEnumerable<int> allowedSiteIds, int minRoleLevel, IEnumerable<string> roles, IEnumerable<string> permissions, int? staffId = null, string? sessionId = null, string? accountType = null)
+        IEnumerable<int> allowedSiteIds, int minRoleLevel, IEnumerable<string> roles, IEnumerable<string> permissions, int? staffId = null, string? sessionId = null, string? accountType = null, int permissionsVersion = 0)
     {
         var jwtConfig = configuration.GetSection("Jwt");
         var key = new SymmetricSecurityKey(HR.Infrastructure.Security.JwtKeyProvider.GetSigningKey(configuration));
@@ -47,6 +47,8 @@ public class JwtService(IConfiguration configuration) : IJwtService
         {
             claims.Add(new Claim("sid", sessionId));
             claims.Add(new Claim(JwtRegisteredClaimNames.Jti, sessionId));
+            // Phiên bản quyền của phiên lúc cấp token: lệch với UserSession.PermissionsVersion thì token bị từ chối
+            claims.Add(new Claim("pv", permissionsVersion.ToString()));
         }
 
         if (staffId.HasValue)

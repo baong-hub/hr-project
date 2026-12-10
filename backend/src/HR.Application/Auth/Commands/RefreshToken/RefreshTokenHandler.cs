@@ -76,10 +76,8 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, LoginRes
         }
 
         // Get Permissions
-        var permissions = await _context.RolePermissions
-            .Where(rp => rp.RoleId == tokenRecord.User.RoleId)
-            .Select(rp => rp.Permission.Code)
-            .ToListAsync(cancellationToken);
+        var permissions = await _context.GetEffectivePermissionCodesAsync(tokenRecord.User, cancellationToken); // mọi vai trò đang kích hoạt
+        var roleNames = await _context.GetActiveRoleNamesAsync(tokenRecord.User, cancellationToken);
 
         // Generate a new access token
         var accessToken = _jwtService.GenerateToken(
@@ -88,11 +86,12 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, LoginRes
             siteId: 0,
             allowedSiteIds: Array.Empty<int>(),
             minRoleLevel: await _context.GetMinRoleLevelAsync(tokenRecord.User, cancellationToken),
-            roles: new[] { tokenRecord.User.Role.Name },
+            roles: roleNames,
             permissions: permissions,
             staffId: null,
             sessionId: session.SessionId,
-            accountType: null
+            accountType: null,
+            permissionsVersion: session.PermissionsVersion
         );
 
         await _context.SaveChangesAsync(cancellationToken);

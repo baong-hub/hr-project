@@ -10,7 +10,7 @@ namespace HR.Infrastructure.Services;
 public class CurrentUserService(IHttpContextAccessor httpContextAccessor) : ICurrentUserService
 {
     // Mã quyền dùng trong [RequirePermission] (số ít, theo hành động) -> mã quyền được seed cho vai trò (số nhiều, theo module).
-    private static readonly Dictionary<string, string[]> PermissionAliases = new()
+    public static IReadOnlyDictionary<string, string[]> PermissionAliases { get; } = new Dictionary<string, string[]>
     {
         ["job:apply"] = ["applications:create"],
         ["applications:view"] = ["job:apply", "job:manage"],

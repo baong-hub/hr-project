@@ -492,5 +492,14 @@
     "VALIDATION_FAILED": "Dữ liệu không hợp lệ.",
     "FORBIDDEN": "Bạn không có quyền thực hiện hành động này.",
     "NOT_FOUND": "Không tìm thấy dữ liệu yêu cầu."
+  },
+  "appUpdate": {
+    "newVersionTitle": "Đã có phiên bản mới",
+    "newVersionDesc": "HR Portal vừa được cập nhật. Tải phiên bản mới nhất để dùng các tính năng và bản sửa lỗi mới.",
+    "updateNow": "Cập nhật ngay",
+    "later": "Để sau",
+    "permissionsTitle": "Quyền truy cập đã được cập nhật",
+    "permissionsDesc": "Quản trị viên vừa thay đổi vai trò hoặc quyền của tài khoản. Menu đã được làm mới; tải lại trang để màn hình hiện tại hiển thị theo quyền mới.",
+    "reloadPage": "Tải lại trang"
   }
 }

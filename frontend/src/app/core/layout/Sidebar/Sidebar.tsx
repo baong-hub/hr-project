@@ -6,6 +6,7 @@ import { Icon } from '../../../shared/ui/Icon/Icon';
 import styles from './Sidebar.module.scss';
 import { ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react';
 import { authService } from '../../services/auth.service';
+import { PERMISSIONS_CHANGED_EVENT } from '../../services/api.service';
 import { toast } from '../../services/toast.service';
 import defaultLogoImg from '@/assets/logo.png';
 
@@ -25,6 +26,8 @@ export const Sidebar = ({ expanded, onToggle, mobileOpen = false }: SidebarProps
   const [expandedSubmenus, setExpandedSubmenus] = useState<Set<string>>(new Set());
   const [currentUser, setCurrentUser] = useState<any>(() => authService.getUser());
   const [isAuth, setIsAuth] = useState<boolean>(() => authService.isAuthenticated());
+  // Tăng khi quản trị viên đổi quyền của tài khoản -> tải lại menu theo quyền mới (không cần đăng nhập lại)
+  const [menuRevision, setMenuRevision] = useState(0);
 
   useEffect(() => {
     const handleAuthChange = () => {
@@ -32,8 +35,11 @@ export const Sidebar = ({ expanded, onToggle, mobileOpen = false }: SidebarProps
       setIsAuth(authService.isAuthenticated());
     };
     window.addEventListener('app-auth-changed', handleAuthChange);
+    const handlePermissionsChanged = () => setMenuRevision((r) => r + 1);
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, handlePermissionsChanged);
     return () => {
       window.removeEventListener('app-auth-changed', handleAuthChange);
+      window.removeEventListener(PERMISSIONS_CHANGED_EVENT, handlePermissionsChanged);
     };
   }, []);
 
@@ -324,7 +330,7 @@ export const Sidebar = ({ expanded, onToggle, mobileOpen = false }: SidebarProps
     };
 
     fetchMenus();
-  }, [isAuth]);
+  }, [isAuth, menuRevision]);
 
   const filterMenuItems = (items: SidebarItem[]): SidebarItem[] => {
     if (!isAuth) {

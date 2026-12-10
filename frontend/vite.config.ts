@@ -1,10 +1,29 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
+// Mã phiên bản của bản build: CI/CD truyền APP_VERSION (git SHA); build tay thì dùng thời điểm build.
+// Client so sánh với /version.json để hiện nút "Cập nhật phiên bản mới" (giống PWA trên mobile).
+const appVersion = process.env.APP_VERSION?.trim() || new Date().toISOString().replace(/\D/g, '').slice(0, 14)
+
+const appVersionPlugin = (): Plugin => ({
+  name: 'hr-app-version',
+  apply: 'build',
+  generateBundle() {
+    this.emitFile({
+      type: 'asset',
+      fileName: 'version.json',
+      source: JSON.stringify({ version: appVersion, builtAt: new Date().toISOString() }),
+    })
+  },
+})
+
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), appVersionPlugin()],
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   resolve: {
     dedupe: ['react', 'react-dom'],
     alias: {

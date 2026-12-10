@@ -74,26 +74,54 @@ const getSuccessMessage = (response: any) => {
 
 // Single-flight: nhiều request cùng 401 chỉ gọi /auth/refresh một lần.
 // Dùng axios gốc (không qua `api`) để không lặp lại interceptor / toast.
+// Nhiều tab cùng dùng chung localStorage: khoá Web Locks "hr-auth-refresh" để chỉ một tab xoay refresh token;
+// tab đến sau thấy token đã đổi thì dùng luôn token mới (tránh tab sau gửi refresh token cũ -> bị đăng xuất).
 let refreshPromise: Promise<string | null> | null = null;
-const refreshAccessToken = (): Promise<string | null> => {
+
+const doRefresh = async (tokenBefore: string | null): Promise<string | null> => {
+  const current = localStorage.getItem('token');
+  if (current && current !== tokenBefore) return current; // tab khác vừa làm mới xong
+  try {
+    const res = await axios.post('/api/v1/auth/refresh', { refreshToken: localStorage.getItem('refreshToken') });
+    const data = res.data?.data;
+    if (!res.data?.success || !data?.accessToken) return null;
+    localStorage.setItem('token', data.accessToken);
+    if (data.refreshToken) localStorage.setItem('refreshToken', data.refreshToken);
+    if (data.user) {
+      // Giữ các trường hồ sơ (tên, avatar, công ty...) mà /auth/refresh không trả về
+      const stored = authService.getUser() || {};
+      localStorage.setItem('user', JSON.stringify({ ...stored, ...normalizeUser(data.user) }));
+    }
+    window.dispatchEvent(new Event('app-auth-changed'));
+    return data.accessToken as string;
+  } catch {
+    const latest = localStorage.getItem('token');
+    return latest && latest !== tokenBefore ? latest : null;
+  }
+};
+
+export const refreshAccessToken = (): Promise<string | null> => {
   if (!refreshPromise) {
-    refreshPromise = axios
-      .post('/api/v1/auth/refresh', { refreshToken: localStorage.getItem('refreshToken') })
-      .then((res) => {
-        const data = res.data?.data;
-        if (!res.data?.success || !data?.accessToken) return null;
-        localStorage.setItem('token', data.accessToken);
-        if (data.refreshToken) localStorage.setItem('refreshToken', data.refreshToken);
-        if (data.user) localStorage.setItem('user', JSON.stringify(normalizeUser(data.user)));
-        window.dispatchEvent(new Event('app-auth-changed'));
-        return data.accessToken as string;
-      })
-      .catch(() => null)
-      .finally(() => {
-        refreshPromise = null;
-      });
+    const tokenBefore = localStorage.getItem('token');
+    const locks = (navigator as any).locks;
+    const run = locks?.request
+      ? (locks.request('hr-auth-refresh', () => doRefresh(tokenBefore)) as Promise<string | null>)
+      : doRefresh(tokenBefore);
+    refreshPromise = run.finally(() => {
+      refreshPromise = null;
+    });
   }
   return refreshPromise;
+};
+
+/** Báo cho UI biết quyền / vai trò vừa đổi (menu tải lại, banner "Quyền của bạn đã được cập nhật"). */
+export const PERMISSIONS_CHANGED_EVENT = 'app-permissions-changed';
+let lastPermissionsNotice = 0;
+export const announcePermissionsChanged = () => {
+  // Gộp các tín hiệu dồn dập (SignalR + nhiều request cùng 401) thành một lần
+  if (Date.now() - lastPermissionsNotice < 3000) return;
+  lastPermissionsNotice = Date.now();
+  window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
 };
 
 api.interceptors.response.use(
@@ -125,6 +153,10 @@ api.interceptors.response.use(
           original._retried = true;
           const newToken = await refreshAccessToken();
           if (newToken) {
+            // Quản trị viên vừa đổi quyền (máy này chưa nhận được tín hiệu realtime): token mới đã mang quyền mới
+            if (error.response.headers?.['x-auth-reason'] === 'permissions-changed') {
+              announcePermissionsChanged();
+            }
             original.headers.Authorization = `Bearer ${newToken}`;
             return api(original);
           }

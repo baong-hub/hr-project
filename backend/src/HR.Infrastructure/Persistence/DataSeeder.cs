@@ -692,7 +692,16 @@ public static class DataSeeder
             ("module:organization", "organization:view", "Xem cơ cấu tổ chức"),
             ("module:organization", "organization:create", "Thêm phòng ban"),
             ("module:organization", "organization:update", "Sửa phòng ban"),
-            ("module:organization", "organization:delete", "Xóa phòng ban")
+            ("module:organization", "organization:delete", "Xóa phòng ban"),
+
+            // Quyền quản trị nền tảng: khai báo tường minh (Explicit over Implicit) để gán được qua màn Phân quyền,
+            // chỉ Super Admin được cấp sẵn. Mã quyền dạng hành động (job:manage...) ánh xạ qua CurrentUserService.PermissionAliases
+            ("module:jobs", "job:moderate", "Kiểm duyệt tin tuyển dụng toàn nền tảng"),
+            ("module:reports", "report:view_all", "Xem báo cáo toàn hệ thống"),
+            ("module:system-setting", "system:config", "Cấu hình hệ thống"),
+            ("module:system-setting", "logactivity:view", "Xem nhật ký hoạt động (audit log)"),
+            ("module:system-setting", "article:manage", "Quản lý bài viết / cẩm nang"),
+            ("module:user-role", "user-role:view_tree", "Xem cây phân quyền")
         };
 
         allMenusDict = await context.Menus.ToDictionaryAsync(x => x.Code);

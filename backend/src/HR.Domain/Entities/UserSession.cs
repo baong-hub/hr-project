@@ -16,6 +16,9 @@ public class UserSession : BaseEntity
     public DateTime? RevokedAt { get; set; }
     public int? RevokedBy { get; set; }
 
+    /// <summary>Tăng mỗi khi quyền của user đổi; access token mang claim "pv" nhỏ hơn phải refresh để nhận quyền mới.</summary>
+    public int PermissionsVersion { get; set; }
+
     public User? User { get; set; }
 }
 

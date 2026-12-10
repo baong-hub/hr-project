@@ -1,5 +1,5 @@
-// Đổi version để client xóa cache cũ (cache v1 từng lưu cả file upload riêng tư)
-const CACHE_NAME = 'hr-portal-cache-v2';
+// Đổi version để client xóa cache cũ (v1 từng lưu file upload riêng tư; v2 có thể lưu version.json)
+const CACHE_NAME = 'hr-portal-cache-v3';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -37,6 +37,9 @@ self.addEventListener('fetch', (event) => {
     // File người dùng upload (CV, avatar, thư mời) và ghi âm: riêng tư + có thể bị thay thế -> không cache
     url.pathname.startsWith('/uploads/') ||
     url.pathname.startsWith('/recordings/') ||
+    // Mã phiên bản bản build: luôn lấy từ máy chủ để phát hiện bản mới (nút "Cập nhật")
+    url.pathname === '/version.json' ||
+    url.pathname === '/sw.js' ||
     url.origin !== self.location.origin
   ) {
     return;

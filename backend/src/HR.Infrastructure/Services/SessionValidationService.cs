@@ -10,17 +10,20 @@ namespace HR.Infrastructure.Services;
 
 public class SessionValidationService(IServiceScopeFactory scopeFactory, IMemoryCache cache) : ISessionValidationService
 {
-    private const string CachePrefix = "revoked_session_";
+    private const string CachePrefix = "session_state_";
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(2);
 
     public async Task<bool> IsSessionRevokedAsync(string sessionId, CancellationToken cancellationToken = default)
+        => (await GetSessionStateAsync(sessionId, cancellationToken))?.IsRevoked ?? false;
+
+    public async Task<SessionState?> GetSessionStateAsync(string sessionId, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(sessionId)) return false;
+        if (string.IsNullOrEmpty(sessionId)) return null;
 
         var cacheKey = CachePrefix + sessionId;
-
-        if (cache.TryGetValue<bool>(cacheKey, out var isRevokedCached))
+        if (cache.TryGetValue<SessionState?>(cacheKey, out var cached))
         {
-            return isRevokedCached;
+            return cached;
         }
 
         using var scope = scopeFactory.CreateScope();
@@ -31,7 +34,7 @@ public class SessionValidationService(IServiceScopeFactory scopeFactory, IMemory
 
         if (session == null)
         {
-            return false;
+            return null;
         }
 
         var now = DateTime.Now;
@@ -42,8 +45,9 @@ public class SessionValidationService(IServiceScopeFactory scopeFactory, IMemory
             session.UpdatedAt = now;
             await db.SaveChangesAsync(cancellationToken);
 
-            cache.Set(cacheKey, true, TimeSpan.FromMinutes(2));
-            return true;
+            var expired = new SessionState(true, session.PermissionsVersion);
+            cache.Set(cacheKey, expired, CacheDuration);
+            return expired;
         }
 
         if (session.LastActiveAt < now.AddMinutes(-5))
@@ -53,19 +57,14 @@ public class SessionValidationService(IServiceScopeFactory scopeFactory, IMemory
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        var isRevoked = session.IsRevoked;
-
-        // Cache for 2 minutes
-        cache.Set(cacheKey, isRevoked, TimeSpan.FromMinutes(2));
-
-        return isRevoked;
+        var state = new SessionState(session.IsRevoked, session.PermissionsVersion);
+        cache.Set(cacheKey, state, CacheDuration);
+        return state;
     }
 
     public void InvalidateSessionCache(string sessionId)
     {
         if (string.IsNullOrEmpty(sessionId)) return;
-        var cacheKey = CachePrefix + sessionId;
-        cache.Remove(cacheKey);
+        cache.Remove(CachePrefix + sessionId);
     }
 }
-
