@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import axios from 'axios';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../core/services/api.service';
 import { authService } from '../../core/services/auth.service';
@@ -7,6 +8,13 @@ import { COMPANY_INFO } from '../../config/company-info';
 import styles from './ContactPage.module.scss';
 
 const TOPICS = ['SUPPORT', 'SALES', 'REPORT', 'PRIVACY'];
+const FIELD_LABELS: Record<string, string> = {
+  FullName: 'Họ và tên',
+  Email: 'Email liên hệ',
+  Phone: 'Số điện thoại',
+  Topic: 'Chủ đề hỗ trợ',
+  Message: 'Nội dung chi tiết'
+};
 
 export const ContactPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -23,19 +31,45 @@ export const ContactPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [ticketId, setTicketId] = useState<number | null>(null);
+  const [emailSent, setEmailSent] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Gửi thật lên backend (lưu + email cho bộ phận hỗ trợ); lỗi validate do interceptor hiển thị
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    setSubmitError(null);
     try {
-      const res = await api.post('/contact', formData, { headers: { 'X-Skip-Success-Toast': 'true' } });
+      const res = await api.post('/contact', formData, {
+        headers: {
+          'X-Skip-Success-Toast': 'true',
+          'X-Skip-Error-Toast': 'true'
+        }
+      });
       if (res.data?.success) {
         setTicketId(res.data.data?.id ?? null);
+        setEmailSent(res.data.data?.emailSent === true);
         setSubmitted(true);
       }
-    } catch {
-      // giữ nguyên form để người dùng sửa và gửi lại
+    } catch (error) {
+      const response = axios.isAxiosError<{
+        error?: {
+          message?: string;
+          details?: Array<{ field?: string; message?: string }>;
+        };
+      }>(error) ? error.response?.data : undefined;
+      const details = response?.error?.details
+        ?.map(({ field, message }) => {
+          const label = field ? FIELD_LABELS[field] : undefined;
+          return message ? `${label ? `${label}: ` : ''}${message}` : '';
+        })
+        .filter(Boolean);
+
+      setSubmitError(
+        details?.length
+          ? details.join(' ')
+          : response?.error?.message || 'Không thể gửi yêu cầu. Vui lòng thử lại.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -119,16 +153,20 @@ export const ContactPage: React.FC = () => {
 
               {submitted ? (
                 <div className={styles.successBox}>
-                  Cảm ơn bạn đã gửi yêu cầu{ticketId ? ` (mã #${ticketId})` : ''}! Đội ngũ hỗ trợ sẽ phản hồi qua email {formData.email} trong thời gian sớm nhất.
+                  {emailSent
+                    ? `Cảm ơn bạn đã gửi yêu cầu${ticketId ? ` (mã #${ticketId})` : ''}! Đội ngũ hỗ trợ đã được thông báo và sẽ phản hồi qua email ${formData.email}.`
+                    : `Yêu cầu${ticketId ? ` (mã #${ticketId})` : ''} đã được lưu, nhưng email thông báo chưa gửi được. Vui lòng liên hệ quản trị viên.`}
                 </div>
               ) : (
                 <form onSubmit={handleSubmit}>
+                  {submitError && <div className={styles.errorBox} role="alert">{submitError}</div>}
                   <div className={styles.formGroup}>
                     <label htmlFor="fullName">Họ và tên *</label>
                     <input
                       id="fullName"
                       type="text"
                       required
+                      maxLength={100}
                       value={formData.fullName}
                       onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
                       placeholder="Nguyễn Văn A"
@@ -141,6 +179,7 @@ export const ContactPage: React.FC = () => {
                       id="email"
                       type="email"
                       required
+                      maxLength={255}
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                       placeholder="name@example.com"
@@ -152,6 +191,9 @@ export const ContactPage: React.FC = () => {
                     <input
                       id="phone"
                       type="tel"
+                      maxLength={20}
+                      pattern="[0-9+() -]*"
+                      title="Chỉ nhập số, dấu +, dấu -, khoảng trắng hoặc ngoặc đơn."
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                       placeholder="0912345678"
@@ -161,6 +203,7 @@ export const ContactPage: React.FC = () => {
                   <div className={styles.formGroup}>
                     <label htmlFor="topic">Chủ đề hỗ trợ *</label>
                     <select
+                      required
                       id="topic"
                       value={formData.topic}
                       onChange={(e) => setFormData({ ...formData, topic: e.target.value })}
@@ -178,6 +221,9 @@ export const ContactPage: React.FC = () => {
                       id="message"
                       rows={5}
                       required
+                      minLength={10}
+                      maxLength={4000}
+                      title="Nội dung phải có ít nhất 10 ký tự."
                       value={formData.message}
                       onChange={(e) => setFormData({ ...formData, message: e.target.value })}
                       placeholder="Vui lòng nêu rõ yêu cầu hoặc thắc mắc của bạn..."

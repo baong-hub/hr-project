@@ -71,7 +71,7 @@ public class EmailService : IEmailService
         fromEmail = !string.IsNullOrWhiteSpace(fromEmail) ? fromEmail : (!string.IsNullOrWhiteSpace(smtpUser) ? smtpUser : "no-reply@hrportal.com");
         fromName = !string.IsNullOrWhiteSpace(fromName) ? fromName : "Hệ thống Tuyển dụng HR Portal";
 
-        // If SMTP credentials configured, attempt real send with automatic retry policy (5 attempts)
+        // If SMTP credentials are configured, attempt real send with automatic retry policy (5 attempts)
         if (!string.IsNullOrWhiteSpace(smtpHost) && int.TryParse(smtpPortStr, out var smtpPort) && !string.IsNullOrWhiteSpace(smtpUser) && !string.IsNullOrWhiteSpace(smtpPass))
         {
             const int maxRetryAttempts = 5;
@@ -107,7 +107,7 @@ public class EmailService : IEmailService
 
                     if (attempt == maxRetryAttempts)
                     {
-                        _logger.LogError(ex, "[EMAIL] All {MaxAttempts} retry attempts exhausted for sending email to {ToEmail}. Fallback to mock log.", maxRetryAttempts, toEmail);
+                        _logger.LogError(ex, "[EMAIL] All {MaxAttempts} retry attempts exhausted for sending email to {ToEmail}.", maxRetryAttempts, toEmail);
                     }
                     else
                     {
@@ -118,16 +118,8 @@ public class EmailService : IEmailService
             }
         }
 
-        // Mock / Development log
-        _logger.LogInformation("\n================== [OUTGOING EMAIL NOTIFICATION] ==================\n" +
-                               "To: {ToEmail}\n" +
-                               "Subject: {Subject}\n" +
-                               "Time: {Time}\n" +
-                               "--------------------------------------------------------------------\n" +
-                               "{Body}\n" +
-                               "====================================================================",
-                               toEmail, subject, DateTime.Now, htmlBody);
-        return true;
+        _logger.LogWarning("[EMAIL] SMTP is not configured; email to {ToEmail} was not sent.", toEmail);
+        return false;
     }
 
     public async Task<bool> SendShortlistNotificationAsync(string toEmail, string candidateName, string jobTitle, string companyName, CancellationToken cancellationToken = default)

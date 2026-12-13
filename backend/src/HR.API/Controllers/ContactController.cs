@@ -18,7 +18,7 @@ public class ContactController(IMediator mediator) : ControllerBase
     [EnableRateLimiting("AuthLimiter")]
     public async Task<IActionResult> Submit([FromBody] SubmitContactRequestCommand command)
     {
-        var id = await mediator.Send(command);
-        return Ok(ApiResponse<object>.Ok(new { id }));
+        var result = await mediator.Send(command);
+        return Ok(ApiResponse<object>.Ok(new { id = result.Id, emailSent = result.EmailSent }));
     }
 }

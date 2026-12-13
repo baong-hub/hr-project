@@ -64,6 +64,7 @@ services:
       - ADMIN_SEED_PASSWORD=${ADMIN_SEED_PASSWORD:-}
       - Payment__WebhookSecret=${PAYMENT_WEBHOOK_SECRET:-}
       - Frontend__BaseUrl=${FRONTEND_BASE_URL:-http://localhost}
+      - Support__Email=${SUPPORT_EMAIL:-}
       - Gemini__ApiKey=${GEMINI_API_KEY:-}
       - Gemini__Model=${GEMINI_MODEL:-gemini-3.6-flash}
       - Gemini__FallbackModel=${GEMINI_FALLBACK_MODEL:-gemini-flash-lite-latest}

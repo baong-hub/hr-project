@@ -4,11 +4,14 @@ using HR.Application.Common.Interfaces;
 using HR.Domain.Entities;
 using MediatR;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace HR.Application.Contact;
 
 /// <summary>Lưu yêu cầu liên hệ và gửi email thông báo cho bộ phận hỗ trợ.</summary>
-public record SubmitContactRequestCommand(string FullName, string Email, string? Phone, string Topic, string Message) : IRequest<int>;
+public record SubmitContactRequestCommand(string FullName, string Email, string? Phone, string Topic, string Message) : IRequest<SubmitContactRequestResult>;
+
+public sealed record SubmitContactRequestResult(int Id, bool EmailSent);
 
 public class SubmitContactRequestValidator : AbstractValidator<SubmitContactRequestCommand>
 {
@@ -28,7 +31,8 @@ public class SubmitContactRequestCommandHandler(
     IApplicationDbContext context,
     ICurrentUserService currentUser,
     IEmailService emailService,
-    IConfiguration configuration) : IRequestHandler<SubmitContactRequestCommand, int>
+    IConfiguration configuration,
+    ILogger<SubmitContactRequestCommandHandler> logger) : IRequestHandler<SubmitContactRequestCommand, SubmitContactRequestResult>
 {
     private static readonly Dictionary<string, string> TopicNames = new()
     {
@@ -38,7 +42,7 @@ public class SubmitContactRequestCommandHandler(
         ["PRIVACY"] = "Yêu cầu quyền dữ liệu (Nghị định 13)",
     };
 
-    public async Task<int> Handle(SubmitContactRequestCommand request, CancellationToken cancellationToken)
+    public async Task<SubmitContactRequestResult> Handle(SubmitContactRequestCommand request, CancellationToken cancellationToken)
     {
         var entity = new ContactRequest
         {
@@ -54,8 +58,13 @@ public class SubmitContactRequestCommandHandler(
         context.ContactRequests.Add(entity);
         await context.SaveChangesAsync(cancellationToken);
 
-        // Báo cho hộp thư hỗ trợ (Support:Email, mặc định là địa chỉ gửi SMTP)
-        var supportEmail = configuration["Support:Email"] ?? configuration["Smtp:FromEmail"];
+        var supportEmail = configuration["Support:Email"];
+        if (string.IsNullOrWhiteSpace(supportEmail))
+        {
+            supportEmail = configuration["Smtp:FromEmail"];
+        }
+
+        var emailSent = false;
         if (!string.IsNullOrWhiteSpace(supportEmail))
         {
             string H(string? s) => WebUtility.HtmlEncode(s ?? string.Empty);
@@ -67,9 +76,18 @@ public class SubmitContactRequestCommandHandler(
                        <strong>Điện thoại:</strong> {H(entity.Phone)}</p>
                     <p style=""white-space: pre-wrap; border-left: 3px solid #c9a961; padding-left: 12px;"">{H(entity.Message)}</p>
                 </div>";
-            _ = emailService.SendEmailAsync(supportEmail, $"[HR Portal][Liên hệ #{entity.Id}] {TopicNames.GetValueOrDefault(entity.Topic, entity.Topic)}", body, CancellationToken.None); // chạy nền
+            emailSent = await emailService.SendEmailAsync(
+                supportEmail,
+                $"[HR Portal][Liên hệ #{entity.Id}] {TopicNames.GetValueOrDefault(entity.Topic, entity.Topic)}",
+                body,
+                cancellationToken);
         }
 
-        return entity.Id;
+        if (!emailSent)
+        {
+            logger.LogWarning("Contact request {ContactRequestId} was saved, but its email notification was not sent.", entity.Id);
+        }
+
+        return new SubmitContactRequestResult(entity.Id, emailSent);
     }
 }
