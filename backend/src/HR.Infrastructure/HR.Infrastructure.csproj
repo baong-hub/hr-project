@@ -24,4 +24,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Unit test kiểm tra logic nội bộ (vd. phân loại lỗi SMTP của EmailService) -->
+    <InternalsVisibleTo Include="HR.UnitTests" />
+  </ItemGroup>
+
 </Project>

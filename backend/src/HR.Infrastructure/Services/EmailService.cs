@@ -71,55 +71,104 @@ public class EmailService : IEmailService
         fromEmail = !string.IsNullOrWhiteSpace(fromEmail) ? fromEmail : (!string.IsNullOrWhiteSpace(smtpUser) ? smtpUser : "no-reply@hrportal.com");
         fromName = !string.IsNullOrWhiteSpace(fromName) ? fromName : "Hệ thống Tuyển dụng HR Portal";
 
-        // If SMTP credentials are configured, attempt real send with automatic retry policy (5 attempts)
-        if (!string.IsNullOrWhiteSpace(smtpHost) && int.TryParse(smtpPortStr, out var smtpPort) && !string.IsNullOrWhiteSpace(smtpUser) && !string.IsNullOrWhiteSpace(smtpPass))
+        if (string.IsNullOrWhiteSpace(smtpHost) || !int.TryParse(smtpPortStr, out var smtpPort) || string.IsNullOrWhiteSpace(smtpUser) || string.IsNullOrWhiteSpace(smtpPass))
         {
-            const int maxRetryAttempts = 5;
-            for (int attempt = 1; attempt <= maxRetryAttempts; attempt++)
+            _logger.LogWarning("[EMAIL] SMTP is not configured; email to {ToEmail} was not sent.", toEmail);
+            return false;
+        }
+
+        // Lỗi tạm thời (mạng, máy chủ bận 4xx) thì thử lại tối đa 5 lần; lỗi vĩnh viễn (sai tài khoản / mật khẩu,
+        // máy chủ từ chối 5xx) thì dừng ngay - thử lại chỉ bắt người dùng chờ thêm mà không bao giờ thành công.
+        const int maxRetryAttempts = 5;
+        for (int attempt = 1; attempt <= maxRetryAttempts; attempt++)
+        {
+            try
             {
-                try
+                using var client = new SmtpClient(smtpHost, smtpPort)
                 {
-                    using var client = new SmtpClient(smtpHost, smtpPort)
-                    {
-                        EnableSsl = enableSsl,
-                        DeliveryMethod = SmtpDeliveryMethod.Network,
-                        UseDefaultCredentials = false,
-                        Credentials = new NetworkCredential(smtpUser.Trim(), smtpPass.Trim()),
-                        Timeout = 10000 // 10 seconds timeout per attempt
-                    };
+                    EnableSsl = enableSsl,
+                    DeliveryMethod = SmtpDeliveryMethod.Network,
+                    UseDefaultCredentials = false,
+                    Credentials = new NetworkCredential(smtpUser.Trim(), smtpPass.Trim()),
+                    Timeout = 10000 // 10 seconds timeout per attempt
+                };
 
-                    var mailMessage = new MailMessage
-                    {
-                        From = new MailAddress(fromEmail.Trim(), fromName.Trim()),
-                        Subject = subject,
-                        Body = htmlBody,
-                        IsBodyHtml = true
-                    };
-                    mailMessage.To.Add(toEmail.Trim());
+                var mailMessage = new MailMessage
+                {
+                    From = new MailAddress(fromEmail.Trim(), fromName.Trim()),
+                    Subject = subject,
+                    Body = htmlBody,
+                    IsBodyHtml = true
+                };
+                mailMessage.To.Add(toEmail.Trim());
 
-                    await client.SendMailAsync(mailMessage, cancellationToken);
-                    _logger.LogInformation("[EMAIL] Successfully sent email to {ToEmail} with subject: '{Subject}' via SMTP {Host}:{Port} on attempt {Attempt}", toEmail, subject, smtpHost, smtpPort, attempt);
-                    return true;
+                await client.SendMailAsync(mailMessage, cancellationToken);
+                _logger.LogInformation("[EMAIL] Successfully sent email to {ToEmail} with subject: '{Subject}' via SMTP {Host}:{Port} on attempt {Attempt}", toEmail, subject, smtpHost, smtpPort, attempt);
+                return true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                var failure = ClassifyFailure(ex);
+                if (failure == SmtpFailureKind.AuthenticationFailed)
+                {
+                    _logger.LogError(ex,
+                        "[EMAIL] SMTP {Host}:{Port} rejected the login for {SmtpUser}; email to {ToEmail} was not sent. " +
+                        "Check the SMTP username / app password in System settings (SMTP group) or .env. Not retrying.",
+                        smtpHost, smtpPort, smtpUser, toEmail);
+                    return false;
                 }
-                catch (Exception ex)
+                if (failure == SmtpFailureKind.Permanent)
                 {
-                    _logger.LogWarning(ex, "[EMAIL] Attempt {Attempt}/{MaxAttempts} failed sending email to {ToEmail}. Error: {Error}", attempt, maxRetryAttempts, toEmail, ex.Message);
+                    _logger.LogError(ex,
+                        "[EMAIL] SMTP {Host}:{Port} permanently rejected the email to {ToEmail} ({StatusCode}). Not retrying.",
+                        smtpHost, smtpPort, toEmail, (ex as SmtpException)?.StatusCode);
+                    return false;
+                }
 
-                    if (attempt == maxRetryAttempts)
-                    {
-                        _logger.LogError(ex, "[EMAIL] All {MaxAttempts} retry attempts exhausted for sending email to {ToEmail}.", maxRetryAttempts, toEmail);
-                    }
-                    else
-                    {
-                        var delayMs = (int)Math.Pow(2, attempt) * 500; // Exponential backoff: 1s, 2s, 4s, 8s
-                        await Task.Delay(delayMs, cancellationToken);
-                    }
+                _logger.LogWarning(ex, "[EMAIL] Attempt {Attempt}/{MaxAttempts} failed sending email to {ToEmail}. Error: {Error}", attempt, maxRetryAttempts, toEmail, ex.Message);
+
+                if (attempt == maxRetryAttempts)
+                {
+                    _logger.LogError(ex, "[EMAIL] All {MaxAttempts} retry attempts exhausted for sending email to {ToEmail}.", maxRetryAttempts, toEmail);
+                }
+                else
+                {
+                    var delayMs = (int)Math.Pow(2, attempt) * 500; // Exponential backoff: 1s, 2s, 4s, 8s
+                    await Task.Delay(delayMs, cancellationToken);
                 }
             }
         }
 
-        _logger.LogWarning("[EMAIL] SMTP is not configured; email to {ToEmail} was not sent.", toEmail);
         return false;
+    }
+
+    public enum SmtpFailureKind { Transient, AuthenticationFailed, Permanent }
+
+    /// <summary>
+    /// Phân loại lỗi gửi mail. Gmail từ chối đăng nhập (535) rồi đóng kết nối nên SmtpClient chỉ báo
+    /// GeneralFailure + IOException "connection closed" - giống hệt rớt mạng; phân biệt bằng việc lỗi phát sinh
+    /// trong bước xác thực (System.Net.Mail.AuthCommand). Mã trạng thái 5xx là lỗi vĩnh viễn.
+    /// </summary>
+    internal static SmtpFailureKind ClassifyFailure(Exception ex)
+    {
+        for (var e = ex; e != null; e = e.InnerException)
+        {
+            if (e is SmtpException smtp)
+            {
+                var code = (int)smtp.StatusCode;
+                if (code == 535 || code == 534 || code == 530) return SmtpFailureKind.AuthenticationFailed;
+                if (code >= 500 && code < 600) return SmtpFailureKind.Permanent;
+            }
+        }
+
+        var trace = ex.ToString();
+        if (trace.Contains("System.Net.Mail.AuthCommand", StringComparison.Ordinal)
+            || trace.Contains("5.7.8", StringComparison.Ordinal))
+        {
+            return SmtpFailureKind.AuthenticationFailed;
+        }
+
+        return SmtpFailureKind.Transient;
     }
 
     public async Task<bool> SendShortlistNotificationAsync(string toEmail, string candidateName, string jobTitle, string companyName, CancellationToken cancellationToken = default)
