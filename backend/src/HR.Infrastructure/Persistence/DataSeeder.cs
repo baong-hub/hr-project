@@ -943,7 +943,7 @@ public static class DataSeeder
 
     private static async Task SeedSettingConfigsAsync(ApplicationDbContext context)
     {
-        var existingKeys = await context.SettingConfigs.Select(s => s.ConfigKey).ToListAsync();
+        var existingRows = await context.SettingConfigs.ToListAsync();
 
         var configs = new List<SettingConfig>
         {
@@ -951,11 +951,11 @@ public static class DataSeeder
             new() { ConfigKey = "system.date_format", ConfigValue = "DD/MM/YYYY", Group = "System", Description = "Định dạng ngày mặc định" },
             new() { ConfigKey = "system.datetime_format", ConfigValue = "DD/MM/YYYY HH:mm", Group = "System", Description = "Định dạng ngày giờ mặc định" },
             new() { ConfigKey = "smtp.host", ConfigValue = "smtp.gmail.com", Group = "SMTP", Description = "Máy chủ SMTP gửi mail (Mặc định Gmail: smtp.gmail.com)" },
-            new() { ConfigKey = "smtp.port", ConfigValue = "587", Group = "SMTP", Description = "Cổng SMTP (Mặc định TLS: 587 hoặc SSL: 465)" },
-            new() { ConfigKey = "smtp.username", ConfigValue = "baong@seryn.vn", Group = "SMTP", Description = "Tài khoản Gmail của công ty dùng để gửi thư" },
-            new() { ConfigKey = "smtp.password", ConfigValue = "***REDACTED_APP_PASSWORD***", Group = "SMTP", Description = "Mật khẩu ứng dụng Gmail (Google App Password 16 ký tự)" },
+            new() { ConfigKey = "smtp.port", ConfigValue = "587", Group = "SMTP", Description = "Cổng kết nối SMTP (Mặc định TLS: 587 hoặc SSL: 465)" },
+            new() { ConfigKey = "smtp.username", ConfigValue = "baong@seryn.vn", Group = "SMTP", Description = "Tài khoản Gmail của công ty dùng để gửi thư (Ví dụ: tuyendung.hamo@gmail.com)" },
+            new() { ConfigKey = "smtp.password", ConfigValue = "***REDACTED_APP_PASSWORD***", Group = "SMTP", Description = "Mật khẩu ứng dụng Gmail (Google App Password 16 ký tự tạo từ myaccount.google.com)" },
             new() { ConfigKey = "smtp.enable_ssl", ConfigValue = "true", Group = "SMTP", Description = "Bật mã hóa bảo mật SSL/TLS (Bắt buộc cho Gmail)" },
-            new() { ConfigKey = "smtp.from_email", ConfigValue = "baong@seryn.vn", Group = "SMTP", Description = "Email người gửi hiển thị (để trống sẽ dùng smtp.username)" },
+            new() { ConfigKey = "smtp.from_email", ConfigValue = "baong@seryn.vn", Group = "SMTP", Description = "Email người gửi hiển thị (để trống sẽ dùng theo smtp.username)" },
             new() { ConfigKey = "smtp.from_name", ConfigValue = "Công ty TNHH HaMo Group - Phòng Tuyển Dụng", Group = "SMTP", Description = "Tên hiển thị người gửi khi ứng viên nhận thư" },
 
             // Tích hợp: để trống = dùng giá trị trong file cấu hình (.env/appsettings); nhập trên phần mềm thì được ưu tiên
@@ -974,12 +974,60 @@ public static class DataSeeder
 
         foreach (var c in configs)
         {
-            if (!existingKeys.Contains(c.ConfigKey))
+            var rows = existingRows.Where(r => r.ConfigKey == c.ConfigKey).ToList();
+            if (rows.Count == 0)
             {
                 context.SettingConfigs.Add(c);
+                continue;
+            }
+
+            foreach (var row in rows)
+            {
+                // Mô tả do code quản lý (không sửa được trên giao diện): luôn đồng bộ. Dữ liệu cũ từng bị ghi bằng
+                // kết nối sai bảng mã nên mô tả thành "M??y ch??? SMTP..." - đồng bộ lại là hết lỗi font.
+                if (row.Description != c.Description)
+                {
+                    row.Description = c.Description;
+                }
+
+                // Giá trị bị mã hoá UTF-8 hai lần ("CÃ´ng ty" thay vì "Công ty"): khôi phục. Không đụng khoá bí mật (đã mã hoá).
+                if (!HR.Application.Common.Settings.SystemConfigKeys.IsSensitive(row.ConfigKey)
+                    && TryRepairMojibake(row.ConfigValue, out var repaired))
+                {
+                    row.ConfigValue = repaired;
+                }
             }
         }
         await context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Khôi phục chuỗi tiếng Việt bị mã hoá UTF-8 hai lần (byte UTF-8 bị đọc thành Windows-1252 rồi lưu lại),
+    /// vd. "PhÃ²ng Tuyá»ƒn Dá»¥ng" -> "Phòng Tuyển Dụng". Chuỗi bình thường (kể cả có "Ã" thật) giải mã
+    /// UTF-8 nghiêm ngặt sẽ lỗi nên được giữ nguyên.
+    /// </summary>
+    internal static bool TryRepairMojibake(string? value, out string repaired)
+    {
+        repaired = value ?? string.Empty;
+        if (string.IsNullOrEmpty(value) || !(value.Contains('Ã') || value.Contains("á»") || value.Contains('Æ') || value.Contains('Ä')))
+        {
+            return false;
+        }
+
+        try
+        {
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+            var windows1252 = System.Text.Encoding.GetEncoding(1252,
+                System.Text.EncoderFallback.ExceptionFallback, System.Text.DecoderFallback.ExceptionFallback);
+            var decoded = new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true).GetString(windows1252.GetBytes(value));
+            if (decoded == value) return false;
+            repaired = decoded;
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private static async Task SeedJobsAsync(ApplicationDbContext context)
