@@ -48,6 +48,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<ViolationReport> ViolationReports => Set<ViolationReport>();
     public DbSet<RecruitmentCampaign> RecruitmentCampaigns => Set<RecruitmentCampaign>();
     public DbSet<CompanySubscription> CompanySubscriptions => Set<CompanySubscription>();
+    public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
     public DbSet<CandidateContactUnlock> CandidateContactUnlocks => Set<CandidateContactUnlock>();
     public DbSet<ContactRequest> ContactRequests => Set<ContactRequest>();
     public DbSet<CandidateEducation> CandidateEducations => Set<CandidateEducation>();

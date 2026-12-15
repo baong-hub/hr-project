@@ -72,8 +72,8 @@ public class HandlePaymentWebhookCommandHandler(
 
         // Parse orderId format: HR_SUB_{companyId}_{timestamp}_{plan}
         var parts = req.OrderId.Split('_');
-        if (parts.Length < 5 || !int.TryParse(parts[2], out int companyId) || !long.TryParse(parts[3], out long orderTimestamp)
-            || !Enum.TryParse<SubscriptionPlan>(parts[4], out var plan))
+        if (parts.Length < 5 || !int.TryParse(parts[2], out int companyId) || !long.TryParse(parts[3], out _)
+            || !Enum.TryParse<SubscriptionPlan>(parts[4], ignoreCase: false, out var plan) || !Enum.IsDefined(plan))
         {
             throw new BadRequestException("INVALID_ORDER_ID", "Mã đơn hàng không hợp lệ.");
         }
@@ -95,24 +95,21 @@ public class HandlePaymentWebhookCommandHandler(
             throw new NotFoundException("COMPANY_NOT_FOUND", "Doanh nghiệp không tồn tại.");
         }
 
+        // Chống replay: cổng thanh toán retry webhook, mỗi đơn chỉ được cộng tháng một lần.
+        // Trước đây so timestamp với đơn gần nhất, nên khách trả đơn cũ sau đơn mới thì tiền bị nuốt (không cộng tháng).
+        // Giờ mỗi đơn đã ghi nhận nằm trong payment_transactions (order_id unique), đơn nào chưa có thì xử lý.
+        if (await context.PaymentTransactions.AnyAsync(t => t.OrderId == req.OrderId, cancellationToken))
+        {
+            logger.LogWarning("Duplicate/replayed payment webhook ignored: OrderId={OrderId}", req.OrderId);
+            return true;
+        }
+
         var sub = await context.CompanySubscriptions
             .FirstOrDefaultAsync(s => s.CompanyId == companyId && s.DeletedAt == null, cancellationToken);
 
-        // Chống replay: cổng thanh toán retry webhook, mỗi lần retry không được cộng thêm tháng.
-        // OrderId chứa timestamp tăng dần, nên mọi đơn cũ hơn hoặc bằng đơn đã xử lý gần nhất đều bị bỏ qua.
-        if (sub?.LastPaymentOrderId is { } lastOrderId)
-        {
-            var lastParts = lastOrderId.Split('_');
-            if (lastOrderId == req.OrderId
-                || (lastParts.Length >= 5 && long.TryParse(lastParts[3], out var lastTimestamp) && orderTimestamp <= lastTimestamp))
-            {
-                logger.LogWarning("Duplicate/replayed payment webhook ignored: OrderId={OrderId}", req.OrderId);
-                return true;
-            }
-        }
-
         int maxJobs = limits.MaxJobs, maxCv = limits.MaxCvViews, maxRecruiters = limits.MaxRecruiters;
         bool ai = limits.AiScreening;
+        var now = DateTime.Now;
 
         if (sub == null)
         {
@@ -124,26 +121,54 @@ public class HandlePaymentWebhookCommandHandler(
                 MaxCvViews = maxCv,
                 MaxRecruiters = maxRecruiters,
                 AiScreening = ai,
-                StartDate = DateTime.Now,
-                EndDate = DateTime.Now.AddMonths(months),
+                StartDate = now,
+                EndDate = now.AddMonths(months),
                 LastPaymentOrderId = req.OrderId
             };
             context.CompanySubscriptions.Add(sub);
         }
         else
         {
+            // Chỉ cộng nối vào thời hạn còn lại của gói TRẢ PHÍ. Gói FREE được tự tạo với hạn 1 năm
+            // (GetCurrentSubscription) nên trước đây mua 1 tháng PRO lại được tới 13 tháng.
+            var isActivePaidPlan = sub.PlanName != SubscriptionPlan.FREE && sub.EndDate > now;
+            if (!isActivePaidPlan)
+            {
+                sub.StartDate = now;
+            }
+
             sub.PlanName = plan;
             sub.MaxJobs = maxJobs;
             sub.MaxCvViews = maxCv;
             sub.MaxRecruiters = maxRecruiters;
             sub.AiScreening = ai;
 
-            var baseDate = sub.EndDate > DateTime.Now ? sub.EndDate : DateTime.Now;
+            var baseDate = isActivePaidPlan ? sub.EndDate : now;
             sub.EndDate = baseDate.AddMonths(months);
             sub.LastPaymentOrderId = req.OrderId;
         }
 
-        await context.SaveChangesAsync(cancellationToken);
+        context.PaymentTransactions.Add(new PaymentTransaction
+        {
+            OrderId = req.OrderId,
+            CompanyId = companyId,
+            Plan = plan,
+            Amount = req.Amount,
+            Months = months,
+            PaidAt = now
+        });
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Hai webhook cùng đơn tới song song: bản kia đã ghi nhận trước (unique order_id), bỏ qua bản này
+            if (!await context.PaymentTransactions.AsNoTracking().AnyAsync(t => t.OrderId == req.OrderId, cancellationToken)) throw;
+            logger.LogWarning("Concurrent duplicate payment webhook ignored: OrderId={OrderId}", req.OrderId);
+            return true;
+        }
         logger.LogInformation("Successfully activated plan {Plan} for CompanyId={CompanyId} until {EndDate}", plan, companyId, sub.EndDate);
 
         // Gửi email xác nhận thanh toán thành công

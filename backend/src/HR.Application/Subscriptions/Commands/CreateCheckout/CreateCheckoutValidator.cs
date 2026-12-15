@@ -14,7 +14,7 @@ public class CreateCheckoutValidator : AbstractValidator<CreateCheckoutCommand>
                 .IsInEnum().WithMessage("Gói dịch vụ không hợp lệ.")
                 .Must(p => p != SubscriptionPlan.FREE).WithMessage("Gói miễn phí không cần thực hiện thanh toán.");
             RuleFor(x => x.Request.Months)
-                .InclusiveBetween(1, 36).WithMessage("Số tháng đăng ký phải từ 1 đến 36 tháng.");
+                .InclusiveBetween(1, 24).WithMessage("Số tháng đăng ký phải từ 1 đến 24 tháng.");
         });
     }
 }
