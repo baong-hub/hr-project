@@ -148,8 +148,10 @@ builder.Services.AddRateLimiter(options =>
 });
 
 // Cấu hình Health Checks
+// /health: liveness (process còn chạy). /health/ready: readiness, kiểm tra thêm kết nối MySQL.
 builder.Services.AddHealthChecks()
-    .AddCheck("self", () => HealthCheckResult.Healthy("API is running"));
+    .AddCheck("self", () => HealthCheckResult.Healthy("API is running"))
+    .AddCheck<HR.API.Services.DatabaseHealthCheck>("database", tags: new[] { "ready" });
 
 // Forwarded Headers cho Nginx Reverse Proxy / SSL Termination
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
@@ -208,7 +210,10 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 // Health Check endpoints
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    Predicate = check => !check.Tags.Contains("ready")
+});
 app.MapHealthChecks("/health/ready");
 
 app.MapControllers();
@@ -235,7 +240,10 @@ try
         }
         catch (Exception ex)
         {
+            // Không chạy tiếp với schema hỏng (trước đây API vẫn "healthy" nhưng mọi request đều lỗi 500).
+            // Dừng hẳn để Docker (restart: always) khởi động lại và thử migrate lần nữa.
             Log.Error(ex, "An error occurred while migrating or seeding the database. Automatic database deletion disabled.");
+            throw;
         }
     }
 
@@ -244,6 +252,7 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "Host terminated unexpectedly");
+    Environment.ExitCode = 1;
 }
 finally
 {
