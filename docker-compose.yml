@@ -31,6 +31,8 @@ services:
   adminer:
     image: adminer:latest
     container_name: hr_adminer
+    # Chỉ chạy khi cần: docker compose --profile tools up -d adminer
+    profiles: ["tools"]
     restart: always
     ports:
       # Công cụ quản trị DB: chỉ truy cập từ máy chủ (qua SSH tunnel), không public

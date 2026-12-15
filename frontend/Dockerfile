@@ -4,7 +4,8 @@ WORKDIR /app
 
 # Install dependencies first for layer caching
 COPY package*.json ./
-RUN npm install --legacy-peer-deps
+# npm ci: cài đúng phiên bản trong package-lock.json (npm install có thể tự nâng version => build không lặp lại được)
+RUN npm ci --legacy-peer-deps --no-audit --no-fund
 
 # Copy all frontend files
 COPY . .
