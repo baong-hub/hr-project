@@ -39,12 +39,9 @@ public class ExceptionHandlingMiddleware
         return lang.StartsWith("en") ? "en" : "vi";
     }
 
-    private static string TranslateMessage(string msg, string lang)
+    // Tạo 1 lần (static) thay vì dựng lại dictionary ở mỗi exception
+    private static readonly Dictionary<string, string> Translations = new(StringComparer.OrdinalIgnoreCase)
     {
-        if (lang != "en") return msg;
-
-        var translations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
             // Core errors
             { "An unexpected error occurred.", "An unexpected error occurred." },
             { "Có lỗi xảy ra trên hệ thống.", "An unexpected error occurred." },
@@ -87,7 +84,10 @@ public class ExceptionHandlingMiddleware
             { "Vui lòng chọn hoặc nhập lý do tư vấn thất bại.", "Please select or enter the reason for consultation failure." }
         };
 
-        return translations.TryGetValue(msg, out var translated) ? translated : msg;
+    private static string TranslateMessage(string msg, string lang)
+    {
+        if (lang != "en") return msg;
+        return Translations.TryGetValue(msg, out var translated) ? translated : msg;
     }
 
     private static Task HandleExceptionAsync(HttpContext context, Exception exception, IHostEnvironment environment)

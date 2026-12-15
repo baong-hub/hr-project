@@ -31,6 +31,8 @@ services:
   adminer:
     image: adminer:latest
     container_name: hr_adminer
+    # Chỉ chạy khi cần: docker compose --profile tools up -d adminer
+    profiles: ["tools"]
     restart: always
     ports:
       # Công cụ quản trị DB: chỉ truy cập từ máy chủ (qua SSH tunnel), không public
@@ -81,7 +83,8 @@ services:
       mysql:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8080/health || exit 1"]
+      # /health/ready kiểm tra cả kết nối MySQL (/health chỉ báo process còn sống)
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health/ready || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3

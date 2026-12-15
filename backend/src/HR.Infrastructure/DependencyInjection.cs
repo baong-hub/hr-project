@@ -18,41 +18,13 @@ public static class DependencyInjection
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection");
+        // Chuẩn hoá connection string MỘT lần lúc khởi động (trước đây parse lại + Console.WriteLine
+        // ở mỗi lần tạo DbContext, tức mỗi request).
+        var finalConnectionString = BuildMySqlConnectionString(configuration.GetConnectionString("DefaultConnection"));
 
-        services.AddDbContext<ApplicationDbContext>((serviceProvider, options) =>
-        {
-            var config = serviceProvider.GetRequiredService<IConfiguration>();
-            var defaultConnectionString = config.GetConnectionString("DefaultConnection") ?? "";
-
-            var dbName = "hr_portal";
-
-            // Extract default DB name from connection string as fallback
-            try
-            {
-                var builderTemp = new MySqlConnector.MySqlConnectionStringBuilder(defaultConnectionString);
-                if (!string.IsNullOrEmpty(builderTemp.Database))
-                {
-                    dbName = builderTemp.Database;
-                }
-            }
-            catch { }
-
-            var finalConnectionString = defaultConnectionString;
-            try
-            {
-                var builder = new MySqlConnector.MySqlConnectionStringBuilder(defaultConnectionString);
-                builder.Database = dbName;
-                builder.CharacterSet = "utf8mb4";
-                finalConnectionString = builder.ConnectionString;
-            }
-            catch { }
-
-            Console.WriteLine($"[DB_CONNECTION] Using database: '{dbName}'");
-
+        services.AddDbContext<ApplicationDbContext>(options =>
             options.UseMySql(finalConnectionString, new MySqlServerVersion(new Version(8, 0, 31)),
-                mysqlOptions => mysqlOptions.EnableRetryOnFailure());
-        });
+                mysqlOptions => mysqlOptions.EnableRetryOnFailure()));
 
         services.AddScoped<IApplicationDbContext>(provider => provider.GetRequiredService<ApplicationDbContext>());
         
@@ -168,5 +140,22 @@ public static class DependencyInjection
         services.AddHostedService<HR.Infrastructure.Services.HRBackgroundWorkerService>();
 
         return services;
+    }
+
+    /// <summary>Mặc định DB "hr_portal" nếu connection string không có Database, và ép CharacterSet utf8mb4.</summary>
+    private static string BuildMySqlConnectionString(string? connectionString)
+    {
+        connectionString ??= "";
+        try
+        {
+            var builder = new MySqlConnector.MySqlConnectionStringBuilder(connectionString);
+            if (string.IsNullOrEmpty(builder.Database)) builder.Database = "hr_portal";
+            builder.CharacterSet = "utf8mb4";
+            return builder.ConnectionString;
+        }
+        catch (ArgumentException)
+        {
+            return connectionString;
+        }
     }
 }
