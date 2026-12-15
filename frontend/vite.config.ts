@@ -30,6 +30,19 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Tách thư viện ổn định ra chunk riêng: deploy code mới không làm trình duyệt tải lại cả vendor
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom', 'react-helmet-async'],
+          'vendor-i18n': ['i18next', 'react-i18next'],
+          'vendor-signalr': ['@microsoft/signalr'],
+          'vendor-misc': ['axios', 'dompurify'],
+        },
+      },
+    },
+  },
   server: {
     host: '0.0.0.0',
     port: 5175,

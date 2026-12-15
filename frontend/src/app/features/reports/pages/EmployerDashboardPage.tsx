@@ -6,7 +6,6 @@ import {
   AlertCircle, CheckCircle2, Clock, Gift
 } from 'lucide-react';
 import styles from './EmployerDashboardPage.module.scss';
-import * as XLSX from 'xlsx';
 
 const JOB_STATUS_LABEL: Record<string, string> = {
   PUBLISHED: 'Đang tuyển',
@@ -60,8 +59,11 @@ export const EmployerDashboardPage: React.FC = () => {
     fetchData();
   }, [fromDate, toDate]);
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (!summary || !funnel) return;
+
+    // Tải thư viện xlsx (~400KB) chỉ khi bấm xuất Excel, không nằm trong bundle của trang
+    const XLSX = await import('xlsx');
 
     const summaryData = [
       { 'Chỉ số KPI': 'Tin tuyển dụng đang hoạt động', 'Giá trị': summary.totalActiveJobs },

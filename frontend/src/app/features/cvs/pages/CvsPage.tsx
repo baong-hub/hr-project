@@ -6,8 +6,6 @@ import {
   FileText, Upload, Star, Loader2, CheckCircle2,
   Eye, ExternalLink, Edit3
 } from 'lucide-react';
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
 import { cvsService } from '../../../core/services/cvs.service';
 import { authService } from '../../../core/services/auth.service';
 import { toast } from '../../../core/services/toast.service';
@@ -297,6 +295,12 @@ export const CvsPage: React.FC = () => {
 
     const safeName = (cvForm.fullName || 'Ung_Vien').trim().replace(/[\s/\\?%*:|"<>]+/g, '_');
     const fileName = `CV_${safeName}_A4.pdf`;
+
+    // jspdf + html2canvas (~600KB) chỉ tải khi thực sự xuất PDF
+    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+      import('html2canvas'),
+      import('jspdf'),
+    ]);
 
     const canvas = await html2canvas(element, {
       scale: 2.5, // High DPI for crisp vector-like text
