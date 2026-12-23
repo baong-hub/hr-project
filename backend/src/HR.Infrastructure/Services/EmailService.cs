@@ -19,6 +19,13 @@ public class EmailService : IEmailService
     private readonly IConfiguration _configuration;
     private readonly IServiceScopeFactory _serviceScopeFactory;
 
+    /// <summary>[BUG-NOTI-03] Địa chỉ frontend lấy từ cấu hình, không ghi cứng localhost.</summary>
+    private string FrontendBaseUrl =>
+        (_configuration["Frontend:BaseUrl"] ?? _configuration["FRONTEND_URL"] ?? "http://localhost:5175").TrimEnd('/');
+
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
+    private static string? Enc(string? value) => value is null ? null : System.Net.WebUtility.HtmlEncode(value);
+
     public EmailService(ILogger<EmailService> logger, IConfiguration configuration, IServiceScopeFactory serviceScopeFactory)
     {
         _logger = logger;
@@ -26,7 +33,7 @@ public class EmailService : IEmailService
         _serviceScopeFactory = serviceScopeFactory;
     }
 
-    public async Task<bool> SendEmailAsync(string toEmail, string subject, string htmlBody, CancellationToken cancellationToken = default)
+    public virtual async Task<bool> SendEmailAsync(string toEmail, string subject, string htmlBody, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(toEmail))
         {
@@ -174,6 +181,10 @@ public class EmailService : IEmailService
     public async Task<bool> SendShortlistNotificationAsync(string toEmail, string candidateName, string jobTitle, string companyName, CancellationToken cancellationToken = default)
     {
         var subject = $"[HR Portal] Hồ sơ của bạn đã được {companyName} đánh giá phù hợp cho vị trí {jobTitle}";
+        // [BUG-NOTI-02] Mã hoá HTML mọi giá trị do người dùng nhập trước khi ghép vào email
+        candidateName = Enc(candidateName)!;
+        jobTitle = Enc(jobTitle)!;
+        companyName = Enc(companyName)!;
         var body = $@"
             <div style=""font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 24px;"">
                 <div style=""text-align: center; margin-bottom: 20px;"">
@@ -189,7 +200,7 @@ public class EmailService : IEmailService
                 </div>
                 <p>Nhà tuyển dụng đã mở kênh <strong>Trò chuyện trực tiếp (Chat)</strong> trên hệ thống để trao đổi thêm với bạn về các bước tiếp theo.</p>
                 <p style=""text-align: center; margin: 28px 0;"">
-                    <a href=""http://localhost:5175/messages"" style=""background-color: #2563eb; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
+                    <a href=""{FrontendBaseUrl}/messages"" style=""background-color: #2563eb; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
                         Mở tin nhắn trên HR Portal
                     </a>
                 </p>
@@ -219,6 +230,12 @@ public class EmailService : IEmailService
         var timeStr = $"{startTime:dd/MM/yyyy HH:mm} - {endTime:HH:mm}";
         var typeBadge = interviewType.Equals("ONLINE", StringComparison.OrdinalIgnoreCase) ? "Trực tuyến (Online)" : "Trực tiếp (Tại văn phòng)";
 
+        // [BUG-NOTI-02] Mã hoá HTML mọi giá trị do người dùng nhập trước khi ghép vào email
+        candidateName = Enc(candidateName)!;
+        jobTitle = Enc(jobTitle)!;
+        companyName = Enc(companyName)!;
+        locationOrLink = Enc(locationOrLink)!;
+        notes = Enc(notes)!;
         var body = $@"
             <div style=""font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 24px;"">
                 <div style=""text-align: center; margin-bottom: 20px;"">
@@ -239,7 +256,7 @@ public class EmailService : IEmailService
                 <p>Vui lòng đăng nhập vào tài khoản HR Portal để <strong>Xác nhận</strong> hoặc <strong>Phản hồi</strong> lời mời này sớm nhất có thể.</p>
 
                 <p style=""text-align: center; margin: 28px 0;"">
-                    <a href=""http://localhost:5175/interviews"" style=""background-color: #0284c7; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
+                    <a href=""{FrontendBaseUrl}/interviews"" style=""background-color: #0284c7; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
                         Xem & Phản Hồi Lịch Phỏng Vấn
                     </a>
                 </p>
@@ -301,13 +318,18 @@ public class EmailService : IEmailService
                 description = "Cảm ơn bạn đã quan tâm. Rất tiếc hồ sơ chưa phù hợp với vị trí này vào thời điểm hiện tại. Thông tin của bạn sẽ được lưu trữ cho các cơ hội tương lai.";
                 break;
             default:
-                statusText = status;
+                statusText = Enc(status)!;
                 statusColor = "#4b5563";
                 statusBg = "#f3f4f6";
-                description = $"Trạng thái đơn ứng tuyển của bạn đã được cập nhật thành: {status}.";
+                description = $"Trạng thái đơn ứng tuyển của bạn đã được cập nhật thành: {Enc(status)}.";
                 break;
         }
 
+        // [BUG-NOTI-02] Mã hoá HTML mọi giá trị do người dùng nhập trước khi ghép vào email
+        candidateName = Enc(candidateName)!;
+        jobTitle = Enc(jobTitle)!;
+        companyName = Enc(companyName)!;
+        notes = Enc(notes)!;
         var body = $@"
             <div style=""font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 24px;"">
                 <div style=""text-align: center; margin-bottom: 20px;"">
@@ -324,7 +346,7 @@ public class EmailService : IEmailService
                 </div>
 
                 <p style=""text-align: center; margin: 28px 0;"">
-                    <a href=""http://localhost:5175/candidate/applications"" style=""background-color: #2563eb; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
+                    <a href=""{FrontendBaseUrl}/candidate/applications"" style=""background-color: #2563eb; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
                         Kiểm Tra Lịch Sử Ứng Tuyển
                     </a>
                 </p>
@@ -349,9 +371,15 @@ public class EmailService : IEmailService
         CancellationToken cancellationToken = default)
     {
         var subject = $"[HR Portal] Thư mời nhận việc (Offer Letter) từ {companyName} cho vị trí {jobTitle}";
-        var salaryStr = !string.IsNullOrWhiteSpace(salary) ? salary : "Thoả thuận theo quy chế công ty";
+        var salaryStr = !string.IsNullOrWhiteSpace(salary) ? Enc(salary) : "Thoả thuận theo quy chế công ty";
         var startDateStr = startDate.HasValue ? startDate.Value.ToString("dd/MM/yyyy") : "Theo thỏa thuận hai bên";
 
+        // [BUG-NOTI-02] Mã hoá HTML mọi giá trị do người dùng nhập trước khi ghép vào email
+        candidateName = Enc(candidateName)!;
+        jobTitle = Enc(jobTitle)!;
+        companyName = Enc(companyName)!;
+        salary = Enc(salary)!;
+        notes = Enc(notes)!;
         var body = $@"
             <div style=""font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 24px;"">
                 <div style=""text-align: center; margin-bottom: 20px;"">
@@ -372,7 +400,7 @@ public class EmailService : IEmailService
                 <p>Bạn có thể trao đổi trực tiếp hoặc phản hồi đề xuất này với người đại diện tuyển dụng qua hệ thống tin nhắn HR Portal.</p>
 
                 <p style=""text-align: center; margin: 28px 0;"">
-                    <a href=""http://localhost:5175/candidate/applications"" style=""background-color: #7c3aed; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
+                    <a href=""{FrontendBaseUrl}/candidate/applications"" style=""background-color: #7c3aed; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
                         Xem Chi Tiết Đề Xuất & Ứng Tuyển
                     </a>
                 </p>
@@ -399,8 +427,14 @@ public class EmailService : IEmailService
         CancellationToken cancellationToken = default)
     {
         var subject = $"[HR Portal] Thư mời làm bài kiểm tra năng lực ({testTitle}) - {companyName}";
-        var testLink = $"http://localhost:5175/candidate/assessment/{testId}";
+        var testLink = $"{FrontendBaseUrl}/candidate/assessment/{testId}";
 
+        // [BUG-NOTI-02] Mã hoá HTML mọi giá trị do người dùng nhập trước khi ghép vào email
+        candidateName = Enc(candidateName)!;
+        jobTitle = Enc(jobTitle)!;
+        companyName = Enc(companyName)!;
+        testTitle = Enc(testTitle)!;
+        testType = Enc(testType)!;
         var body = $@"
             <div style=""font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 24px;"">
                 <div style=""text-align: center; margin-bottom: 20px;"">
@@ -453,6 +487,11 @@ public class EmailService : IEmailService
 
         var subject = $"[HR Portal] Kết quả bài kiểm tra ({score}%) vị trí {jobTitle} - {companyName}";
 
+        // [BUG-NOTI-02] Mã hoá HTML mọi giá trị do người dùng nhập trước khi ghép vào email
+        candidateName = Enc(candidateName)!;
+        jobTitle = Enc(jobTitle)!;
+        companyName = Enc(companyName)!;
+        testTitle = Enc(testTitle)!;
         var body = $@"
             <div style=""font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 24px;"">
                 <div style=""text-align: center; margin-bottom: 20px;"">
@@ -484,7 +523,7 @@ public class EmailService : IEmailService
                 ")}
 
                 <p style=""text-align: center; margin: 28px 0;"">
-                    <a href=""http://localhost:5175/candidate/applications"" style=""background-color: #2563eb; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
+                    <a href=""{FrontendBaseUrl}/candidate/applications"" style=""background-color: #2563eb; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
                         Theo Dõi Tiến Trình Ứng Tuyển
                     </a>
                 </p>
@@ -522,6 +561,15 @@ public class EmailService : IEmailService
         var startDateStr = startDate.ToString("dd/MM/yyyy");
         var expiryDateStr = expiryDate.ToString("dd/MM/yyyy HH:mm");
 
+        // [BUG-NOTI-02] Mã hoá HTML mọi giá trị do người dùng nhập trước khi ghép vào email
+        candidateName = Enc(candidateName)!;
+        jobTitle = Enc(jobTitle)!;
+        companyName = Enc(companyName)!;
+        positionTitle = Enc(positionTitle)!;
+        salaryType = Enc(salaryType)!;
+        workLocation = Enc(workLocation)!;
+        benefits = Enc(benefits)!;
+        offerPdfUrl = Enc(offerPdfUrl)!;
         var body = $@"
             <div style=""font-family: 'Segoe UI', Arial, sans-serif; line-height: 1.6; color: #1e293b; max-width: 650px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);"">
                 <div style=""background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: #ffffff; padding: 28px 24px; text-align: center;"">
@@ -583,14 +631,14 @@ public class EmailService : IEmailService
 
                     {(string.IsNullOrWhiteSpace(offerPdfUrl) ? "" : $@"
                     <p style=""font-size: 14px; color: #475569;"">
-                        Đính kèm: <a href=""http://localhost:5175{offerPdfUrl}"" target=""_blank"" style=""color: #2563eb; font-weight: 600; text-decoration: underline;"">Tải xuống Thư mời nhận việc (File PDF chính thức)</a>
+                        Đính kèm: <a href=""{FrontendBaseUrl}{offerPdfUrl}"" target=""_blank"" style=""color: #2563eb; font-weight: 600; text-decoration: underline;"">Tải xuống Thư mời nhận việc (File PDF chính thức)</a>
                     </p>
                     ")}
 
                     <p style=""margin: 24px 0 10px 0; font-size: 14px;"">Vui lòng truy cập hệ thống để <strong>Ký Duyệt Chấp Nhận</strong>, <strong>Yêu Cầu Thương Lượng</strong> hoặc <strong>Từ Chối</strong> trước thời hạn quy định:</p>
 
                     <div style=""text-align: center; margin: 24px 0;"">
-                        <a href=""http://localhost:5175/candidate/offers/{offerId}"" style=""background: linear-gradient(135deg, #16a34a 0%, #059669 100%); color: #ffffff; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 800; font-size: 15px; display: inline-block; box-shadow: 0 4px 12px rgba(22, 163, 74, 0.3);"">
+                        <a href=""{FrontendBaseUrl}/candidate/offers/{offerId}"" style=""background: linear-gradient(135deg, #16a34a 0%, #059669 100%); color: #ffffff; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 800; font-size: 15px; display: inline-block; box-shadow: 0 4px 12px rgba(22, 163, 74, 0.3);"">
                             XEM & PHẢN HỒI THƯ MỜI NHẬN VIỆC
                         </a>
                     </div>
@@ -642,6 +690,13 @@ public class EmailService : IEmailService
 
         var subject = $"[HR Portal] Phản hồi Offer: Ứng viên {candidateName} - Vị trí {jobTitle}";
 
+        // [BUG-NOTI-02] Mã hoá HTML mọi giá trị do người dùng nhập trước khi ghép vào email
+        employerName = Enc(employerName)!;
+        candidateName = Enc(candidateName)!;
+        jobTitle = Enc(jobTitle)!;
+        companyName = Enc(companyName)!;
+        candidateNote = Enc(candidateNote)!;
+        declineReason = Enc(declineReason)!;
         var body = $@"
             <div style=""font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 24px;"">
                 <div style=""text-align: center; margin-bottom: 20px;"">
@@ -667,7 +722,7 @@ public class EmailService : IEmailService
                 " : "")}
 
                 <p style=""text-align: center; margin: 28px 0;"">
-                    <a href=""http://localhost:5175/employer/applications"" style=""background-color: #4f46e5; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
+                    <a href=""{FrontendBaseUrl}/employer/applications"" style=""background-color: #4f46e5; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;"">
                         Xem Hồ Sơ Tuyển Dụng Trên HR Portal
                     </a>
                 </p>
@@ -689,6 +744,13 @@ public class EmailService : IEmailService
     {
         var subject = $"[HR Portal] Lời mời ứng tuyển vị trí {jobTitle} từ {companyName}";
 
+        // [BUG-NOTI-02] Mã hoá HTML mọi giá trị do người dùng nhập trước khi ghép vào email
+        candidateName = Enc(candidateName)!;
+        jobTitle = Enc(jobTitle)!;
+        companyName = Enc(companyName)!;
+        employerName = Enc(employerName)!;
+        message = Enc(message)!;
+        jobUrl = Enc(jobUrl)!;
         var body = $@"
             <div style=""font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 24px;"">
                 <div style=""text-align: center; margin-bottom: 20px;"">

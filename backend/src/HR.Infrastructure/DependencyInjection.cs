@@ -35,8 +35,14 @@ public static class DependencyInjection
         services.AddScoped<IOrganizationService, HR.Infrastructure.Services.OrganizationService>();
         services.AddScoped<IActivityLogService, HR.Infrastructure.Services.ActivityLogService>();
         services.AddScoped<ISettingService, HR.Infrastructure.Services.SettingService>();
+        // Lưu/xoá file trong wwwroot (dùng khi ẩn danh hoá tài khoản để xoá CV, ảnh đại diện) [BUG-USER-02]
+        services.AddScoped<IStorageService, HR.Infrastructure.Services.LocalStorageService>();
         services.AddScoped<IIntegrationSettings, HR.Infrastructure.Services.IntegrationSettings>();
         services.AddScoped<IEmailService, HR.Infrastructure.Services.EmailService>();
+        // [BUG-AUTH-04] Hàng đợi email nền cho quên mật khẩu / gửi lại xác thực
+        services.AddSingleton<HR.Infrastructure.Services.BackgroundEmailQueue>();
+        services.AddSingleton<IBackgroundEmailQueue>(sp => sp.GetRequiredService<HR.Infrastructure.Services.BackgroundEmailQueue>());
+        services.AddHostedService<HR.Infrastructure.Services.QueuedEmailSenderService>();
         services.AddScoped<IInterviewReminderService, HR.Infrastructure.Services.InterviewReminderService>();
         services.AddScoped<IJobExpiryService, HR.Infrastructure.Services.JobExpiryService>();
         services.AddScoped<IZaloZnsService, HR.Infrastructure.Services.ZaloZnsService>();
@@ -50,6 +56,7 @@ public static class DependencyInjection
         // Identity & JWT
         services.AddTransient<IJwtService, HR.Infrastructure.Services.JwtService>();
         services.AddTransient<IPasswordHasher, HR.Infrastructure.Services.PasswordHasher>();
+        services.AddScoped<IGoogleTokenValidator, HR.Infrastructure.Services.GoogleTokenValidator>();
 
         var jwtSection = configuration.GetSection("Jwt");
         var key = HR.Infrastructure.Security.JwtKeyProvider.GetSigningKey(configuration);

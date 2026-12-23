@@ -15,6 +15,9 @@ public class GetRolesQueryHandler(IApplicationDbContext context, ICurrentUserSer
     {
         var scope = currentUserService.GetDataScope("user-role:view");
         var siteId = currentUserService.SiteId;
+        // [BUG-RBAC-04] Chuẩn hoá phân trang như GetUsers: page ≥ 1, pageSize 1–200 (mặc định 20)
+        var page = request.Page < 1 ? 1 : request.Page;
+        var pageSize = request.PageSize < 1 ? 20 : System.Math.Min(request.PageSize, 200);
 
         var query = context.Roles.AsNoTracking();
 
@@ -31,8 +34,8 @@ public class GetRolesQueryHandler(IApplicationDbContext context, ICurrentUserSer
         var items = await query
             .Include(x => x.RoleLevel)
             .OrderBy(x => x.Name)
-            .Skip((request.Page - 1) * request.PageSize)
-            .Take(request.PageSize)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .Select(x => new RoleListItemDto(
                 x.Id,
                 x.Name,
@@ -50,7 +53,7 @@ public class GetRolesQueryHandler(IApplicationDbContext context, ICurrentUserSer
         return new PagedResult<RoleListItemDto>
         {
             Items = items,
-            Meta = new PagingMeta { Page = request.Page, PageSize = request.PageSize, Total = total }
+            Meta = new PagingMeta { Page = page, PageSize = pageSize, Total = total }
         };
     }
 }
@@ -188,9 +191,15 @@ public class GetUserPermissionSummaryQueryHandler(IApplicationDbContext context,
             throw new ForbiddenException("Bạn không có quyền xem quyền của nhân viên thuộc site khác.");
         }
 
-        var rolePermissions = await context.UserRoles
-            .Where(ur => ur.UserId == request.UserId && ur.Role.IsActive)
-            .SelectMany(ur => ur.Role.RolePermissions)
+        // [BUG-RBAC-06] Gồm cả vai trò chính (users.role_id) và chỉ tính quyền đang bật
+        var roleIds = await context.UserRoles
+            .Where(ur => ur.UserId == request.UserId)
+            .Select(ur => ur.RoleId)
+            .ToListAsync(cancellationToken);
+        if (!roleIds.Contains(user.RoleId)) roleIds.Add(user.RoleId);
+
+        var rolePermissions = await context.RolePermissions
+            .Where(rp => roleIds.Contains(rp.RoleId) && rp.Role.IsActive && rp.Permission.IsActive)
             .Include(rp => rp.Permission)
             .Include(rp => rp.Role)
             .ToListAsync(cancellationToken);

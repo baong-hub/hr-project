@@ -41,13 +41,19 @@ public class ResetPasswordWithTokenCommandHandler(
         var user = await context.Users
             .FirstOrDefaultAsync(u => u.Email == normalizedEmail && u.DeletedAt == null, cancellationToken);
 
-        if (user == null || user.PasswordResetToken == null
-            || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(user.PasswordResetToken), Encoding.UTF8.GetBytes(request.Token)))
+        // [BUG-AUTH-03] DB lưu SHA-256 của token, không lưu token gốc
+        if (user == null || !HR.Application.Common.Security.TokenHasher.Matches(user.PasswordResetToken, request.Token))
         {
             throw new BadRequestException("INVALID_TOKEN", "Mã khôi phục mật khẩu không hợp lệ hoặc đã qua sử dụng.");
         }
 
-        if (user.PasswordResetTokenExpiresAt.HasValue && user.PasswordResetTokenExpiresAt.Value < DateTime.UtcNow)
+        // [BUG-AUTH-03] Token không có hạn (dữ liệu cũ/nhập tay) coi như không hợp lệ
+        if (!user.PasswordResetTokenExpiresAt.HasValue)
+        {
+            throw new BadRequestException("INVALID_TOKEN", "Mã khôi phục mật khẩu không hợp lệ hoặc đã qua sử dụng.");
+        }
+
+        if (user.PasswordResetTokenExpiresAt.Value < DateTime.UtcNow)
         {
             throw new BadRequestException("TOKEN_EXPIRED", "Mã khôi phục mật khẩu đã hết hạn. Vui lòng gửi lại yêu cầu mới.");
         }

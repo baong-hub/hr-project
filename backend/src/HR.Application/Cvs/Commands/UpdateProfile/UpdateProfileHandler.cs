@@ -69,6 +69,8 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, bool>
                 .Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(s => s.Trim())
                 .Where(s => !string.IsNullOrEmpty(s))
+                // [BUG-CV-01] "Java, java" chỉ tính 1 kỹ năng (giữ cách viết lần đầu), tránh trùng khoá CandidateSkill
+                .DistinctBy(s => s.ToLowerInvariant())
                 .ToList();
         }
 
@@ -80,6 +82,7 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, bool>
 
         if (skillNames.Any())
         {
+            var linkedSkillIds = new HashSet<int>();
             foreach (var name in skillNames)
             {
                 var skill = await _context.Skills
@@ -96,6 +99,8 @@ public class UpdateProfileHandler : IRequestHandler<UpdateProfileCommand, bool>
                     // Lưu lại để có skill.Id
                     await _context.SaveChangesAsync(cancellationToken);
                 }
+
+                if (!linkedSkillIds.Add(skill.Id)) continue;
 
                 var candidateSkill = new CandidateSkill
                 {

@@ -5,7 +5,7 @@ using HR.Application.Common.Exceptions;
 namespace HR.Application.Common.Behaviors;
 
 public class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
-    where TRequest : IRequest<TResponse>
+    where TRequest : notnull
 {
     private readonly IEnumerable<IValidator<TRequest>> _validators;
 
@@ -18,10 +18,10 @@ public class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TReques
     {
         if (_validators.Any())
         {
-            var context = new ValidationContext<TRequest>(request);
-
+            // [BUG-INTG-07] Mỗi validator một ValidationContext riêng: context dùng chung tích luỹ lỗi
+            // của validator trước, khiến mỗi lỗi bị lặp lại khi có từ 2 validator trở lên.
             var validationResults = await Task.WhenAll(
-                _validators.Select(v => v.ValidateAsync(context, cancellationToken)));
+                _validators.Select(v => v.ValidateAsync(new ValidationContext<TRequest>(request), cancellationToken)));
 
             var failures = validationResults
                 .SelectMany(r => r.Errors)

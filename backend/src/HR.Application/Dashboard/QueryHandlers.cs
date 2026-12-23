@@ -21,7 +21,8 @@ public class GetDashboardStatsQueryHandler(IApplicationDbContext context, ICurre
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
 
         var roles = user?.UserRoles.Select(ur => ur.Role.Name).ToList() ?? [];
-        var isSuperAdmin = roles.Contains("Super Admin") || user?.Username == "admin";
+        // [BUG-RPT-02] Nhận diện Admin theo quyền thực (vai trò cấp quản trị đang hoạt động), không theo tên/username
+        var isSuperAdmin = currentUserService.IsAdmin;
         var isEmployer = roles.Contains("Nhà tuyển dụng");
         var isCandidate = roles.Contains("Ứng viên");
 
@@ -56,9 +57,10 @@ public class GetDashboardStatsQueryHandler(IApplicationDbContext context, ICurre
         if (isEmployer || isSuperAdmin)
         {
             var employer = await context.Employers.FirstOrDefaultAsync(e => e.UserId == userId, cancellationToken);
-            if (employer != null || isSuperAdmin)
+            // [BUG-RPT-01] Admin không có hồ sơ NTD thì không lấy số liệu của công ty #1
+            if (employer != null)
             {
-                var compId = employer?.CompanyId ?? 1;
+                var compId = employer.CompanyId;
                 activeJobsCount = await context.Jobs.CountAsync(j => j.CompanyId == compId && j.Status == JobStatus.PUBLISHED, cancellationToken);
                 totalApplicantsCount = await context.Applications.CountAsync(a => a.Job.CompanyId == compId, cancellationToken);
                 shortlistedCount = await context.Applications.CountAsync(a => a.Job.CompanyId == compId && a.Status == ApplicationStatus.SHORTLISTED, cancellationToken);

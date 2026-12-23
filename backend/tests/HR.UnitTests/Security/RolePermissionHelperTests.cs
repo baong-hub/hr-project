@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -93,5 +94,38 @@ public class RolePermissionHelperTests : IDisposable
 
         // Assert
         names.Should().Equal("Ứng viên", "Báo cáo");
+    }
+
+    // RBAC-UT-087
+    [Fact]
+    public async Task RebuildUserPermissionsAsync_GiuQuyenRiengVaGopPhamViRongNhat()
+    {
+        // Arrange: vai trò 4 và 5 cùng cấp quyền 10 (OWN, SITE); quyền kế thừa cũ (11, OWN);
+        // quyền riêng (12, ALL) trùng khoá với quyền 12 phạm vi ALL mà vai trò 5 cấp
+        _context.Roles.AddRange(
+            new Role { Id = 4, Name = "Nhóm A", Level = 4, IsActive = true },
+            new Role { Id = 5, Name = "Nhóm B", Level = 4, IsActive = true });
+        _context.RolePermissions.AddRange(
+            new RolePermission { RoleId = 4, PermissionId = 10, DataScope = DataScope.OWN },
+            new RolePermission { RoleId = 5, PermissionId = 10, DataScope = DataScope.SITE },
+            new RolePermission { RoleId = 5, PermissionId = 12, DataScope = DataScope.ALL });
+        _context.UserPermissions.AddRange(
+            new UserPermission { UserId = 100, PermissionId = 11, DataScope = DataScope.OWN, IsCustom = false },
+            new UserPermission { UserId = 100, PermissionId = 12, DataScope = DataScope.ALL, IsCustom = true });
+        await _context.SaveChangesAsync();
+
+        // Act
+        await _context.RebuildUserPermissionsAsync(100, [4, 5], CancellationToken.None);
+
+        // Assert: helper không gọi SaveChanges — DB vẫn như cũ, thay đổi còn chờ lưu
+        _context.ChangeTracker.HasChanges().Should().BeTrue();
+        (await _context.UserPermissions.AsNoTracking().CountAsync(up => up.PermissionId == 11)).Should().Be(1);
+
+        await _context.SaveChangesAsync();
+        var rows = await _context.UserPermissions.AsNoTracking().Where(up => up.UserId == 100)
+            .OrderBy(up => up.PermissionId).ToListAsync();
+        rows.Select(r => (r.PermissionId, r.DataScope, r.IsCustom)).Should().Equal(
+            (10, DataScope.SITE, false),   // gộp OWN + SITE -> phạm vi rộng nhất
+            (12, DataScope.ALL, true));    // quyền riêng giữ nguyên, không thêm dòng kế thừa trùng; (11, OWN) cũ bị xoá
     }
 }

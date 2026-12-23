@@ -153,7 +153,8 @@ public class ZaloZnsService : IZaloZnsService
         }
 
         var normalizedPhone = NormalizePhoneNumber(phoneNumber);
-        if (string.IsNullOrWhiteSpace(normalizedPhone))
+        // [BUG-INTG-02] Sau chuẩn hoá phải là số di động VN dạng 84xxxxxxxxx (9 chữ số sau 84)
+        if (!System.Text.RegularExpressions.Regex.IsMatch(normalizedPhone, @"^84\d{9}$"))
         {
             return new ZnsSendResult
             {

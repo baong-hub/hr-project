@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 namespace HR.Application.Common.Behaviors;
 
 public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
-    where TRequest : IRequest<TResponse>
+    where TRequest : notnull
 {
     private readonly ILogger<TRequest> _logger;
 
@@ -17,7 +17,7 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
     {
         var requestName = typeof(TRequest).Name;
 
-        _logger.LogInformation("HIS Request: {Name} {@Request}", requestName, request);
+        _logger.LogInformation("HIS Request: {Name}", requestName);
 
         var response = await next();
 

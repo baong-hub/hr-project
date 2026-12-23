@@ -48,6 +48,7 @@ public class UpdateThemeHandler : IRequestHandler<UpdateThemeCommand, ApiRespons
         return ApiResponse<UserSettingDto>.Ok(new UserSettingDto
         {
             ThemeMode = setting.ThemeMode,
+            Language = setting.Language, // trước đây bỏ sót -> client nhận Language = null
             UpdatedAt = setting.UpdatedAt
         });
     }

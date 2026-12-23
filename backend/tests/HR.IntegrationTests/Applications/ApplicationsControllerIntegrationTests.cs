@@ -62,6 +62,37 @@ public class ApplicationsControllerIntegrationTests : IAsyncLifetime
         apiResult.Data.Status.Should().Be(ApplicationStatus.APPLIED.ToString());
     }
 
+    // APP-IT-013 [BUG-APP-01]
+    [Fact]
+    public async Task Post_HaiRequestDongThoi_MotThanhCongMotTraVe409()
+    {
+        const int candidateUserId = 1;
+        await _factory.WithDbAsync(async db =>
+        {
+            await TestDatabaseHelper.CreateCompanyAsync(db, 100, "Job Provider");
+            await TestDatabaseHelper.CreateEmployerAsync(db, userId: 10, employerId: 10, companyId: 100);
+            db.Jobs.Add(TestDatabaseHelper.NewJob(10, companyId: 100, employerId: 10, "Concurrent Dev"));
+            await TestDatabaseHelper.CreateCandidateAsync(db, candidateUserId);
+            db.CandidateCvs.Add(new CandidateCv { Id = 100, CandidateId = candidateUserId, CvTitle = "CV", FileUrl = "http://localhost/test.pdf" });
+            await db.SaveChangesAsync();
+        });
+        var client = await _factory.CreateClientForUserAsync(candidateUserId);
+        var command = new SubmitApplicationCommand(JobId: 10, CandidateCvId: 100, CoverLetter: null);
+
+        // Bấm "Nộp hồ sơ" nhiều lần gần như cùng lúc
+        var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => client.PostAsJsonAsync("/api/v1/applications", command)));
+
+        responses.Select(r => r.StatusCode).Should().NotContain(HttpStatusCode.InternalServerError);
+        responses.Count(r => r.StatusCode == HttpStatusCode.Created).Should().Be(1);
+        foreach (var conflict in responses.Where(r => r.StatusCode != HttpStatusCode.Created))
+        {
+            conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await conflict.Content.ReadFromJsonAsync<ApiResponse<object>>())!.Error!.Code.Should().Be("APPLICATION_ALREADY_SUBMITTED");
+        }
+        await _factory.WithDbAsync(async db =>
+            (await db.Applications.CountAsync(a => a.JobId == 10 && a.CandidateId == candidateUserId)).Should().Be(1));
+    }
+
     [Fact]
     public async Task Post_WhenEmployerApplies_ShouldReturn403Forbidden()
     {

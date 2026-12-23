@@ -77,4 +77,26 @@ public class UploadCvValidatorTests
         result.ShouldHaveValidationErrorFor(x => x.FileContent)
             .WithErrorMessage("Dữ liệu tệp CV không được để trống.");
     }
+
+    // CV-UT-019
+    [Fact]
+    public void Validate_TenTepRong_BaoLoi()
+    {
+        var command = new UploadCvCommand("CV", new MockStream(), "", "application/pdf", 100);
+
+        var result = _validator.TestValidate(command);
+
+        result.ShouldHaveValidationErrorFor(x => x.FileName);
+    }
+
+    // CV-UT-020
+    [Fact]
+    public void Validate_TieuDeDung100KyTuVaDuLieuHopLe_KhongCoLoi()
+    {
+        var command = new UploadCvCommand(new string('a', 100), new MockStream(), "cv.pdf", "application/pdf", 100);
+
+        var result = _validator.TestValidate(command);
+
+        result.ShouldNotHaveAnyValidationErrors();
+    }
 }

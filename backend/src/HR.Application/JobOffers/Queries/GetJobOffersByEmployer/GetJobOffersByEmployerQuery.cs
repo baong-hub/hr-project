@@ -36,7 +36,7 @@ public class GetJobOffersByEmployerQueryHandler(
         {
             query = query.Where(o => o.Job.CompanyId == employer.CompanyId);
         }
-        else if (!currentUserService.IsSuperAdmin)
+        else if (!currentUserService.IsAdmin && !currentUserService.IsSuperAdmin) // [BUG-OFFER-04] Admin cũng thấy tất cả, nhất quán với RecruitmentAccessHelper
         {
             query = query.Where(o => o.CreatedByEmployerId == (employer != null ? employer.Id : -1));
         }

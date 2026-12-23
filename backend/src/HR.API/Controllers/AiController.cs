@@ -131,6 +131,12 @@ public class AiController(
             return NotFound(ApiResponse<InterviewQuestionsResult>.Fail("JOB_NOT_FOUND", "Không tìm thấy tin tuyển dụng."));
         await EnsureAiPlanAsync(request.JobId);
 
+        if (!currentUserService.IsAdmin
+            && !await context.Applications.AnyAsync(a => a.JobId == request.JobId && a.CandidateId == request.CandidateId && a.DeletedAt == null))
+        {
+            return NotFound(ApiResponse<InterviewQuestionsResult>.Fail("NOT_FOUND", "Không tìm thấy dữ liệu."));
+        }
+
         var result = await aiService.GenerateInterviewQuestionsAsync(request.JobId, request.CandidateId);
         return Ok(ApiResponse<InterviewQuestionsResult>.Ok(result));
     }

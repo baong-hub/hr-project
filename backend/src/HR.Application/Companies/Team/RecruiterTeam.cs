@@ -127,7 +127,7 @@ public class AddRecruiterCommandHandler(
             AccountType = AccountType.User,
             Status = UserStatus.ACTIVE,
             IsEmailVerified = true,
-            PasswordResetToken = setupToken,
+            PasswordResetToken = HR.Application.Common.Security.TokenHasher.Hash(setupToken),
             PasswordResetTokenExpiresAt = DateTime.UtcNow.AddHours(72)
         };
         context.Users.Add(user);

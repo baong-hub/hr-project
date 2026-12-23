@@ -52,6 +52,14 @@ public class ChangeJobStatusHandler : IRequestHandler<ChangeJobStatusCommand, bo
                 $"Không thể chuyển tin từ trạng thái {job.Status} sang {newStatus}. Tin mới / bị từ chối cần được Admin phê duyệt.");
         }
 
+        // Chặn lách kiểm duyệt: tin PAUSED nhưng nội dung đã sửa chưa được duyệt (ModerationStatus != APPROVED) không được bật lại
+        if (!isAdmin && job.Status == JobStatus.PAUSED && newStatus == JobStatus.PUBLISHED
+            && !string.Equals(job.ModerationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ForbiddenException("JOB_INVALID_STATUS_TRANSITION",
+                "Tin đã chỉnh sửa nội dung cần được Admin phê duyệt lại trước khi xuất bản.");
+        }
+
         if (newStatus == JobStatus.PUBLISHED && job.ExpiredAt.Date < DateTime.Today)
         {
             throw new BadRequestException("JOB_ALREADY_EXPIRED", "Tin đã quá hạn nộp hồ sơ. Vui lòng cập nhật hạn nộp trước khi đăng lại.");
@@ -61,6 +69,19 @@ public class ChangeJobStatusHandler : IRequestHandler<ChangeJobStatusCommand, bo
         if (!isAdmin && !SubscriptionLimitHelper.OpenJobStatuses.Contains(job.Status) && SubscriptionLimitHelper.OpenJobStatuses.Contains(newStatus))
         {
             await _context.EnsureCanOpenJobAsync(job.CompanyId, cancellationToken);
+        }
+
+        // Admin xuất bản tin = đã kiểm duyệt nội dung: ghi nhận APPROVED để chủ tin tạm dừng / bật lại được về sau
+        if (isAdmin && newStatus == JobStatus.PUBLISHED)
+        {
+            job.ModerationStatus = "APPROVED";
+        }
+
+        // [BUG-JOB-02] Lưu lý do từ chối vào ghi chú kiểm duyệt
+        if (newStatus == JobStatus.REJECTED && !string.IsNullOrWhiteSpace(request.Note))
+        {
+            job.ModerationNotes = request.Note.Trim();
+            job.ModeratedAt = DateTime.Now;
         }
 
         job.Status = newStatus;

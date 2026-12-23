@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Models;
+using HR.Application.UserRoles;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,7 +13,8 @@ public record RevokeSessionCommand(string SessionId, int RevokedByUserId) : IReq
 
 public class RevokeSessionCommandHandler(
     IApplicationDbContext context,
-    ISessionValidationService sessionValidationService
+    ISessionValidationService sessionValidationService,
+    ICurrentUserService currentUserService
 ) : IRequestHandler<RevokeSessionCommand, ApiResponse<bool>>
 {
     public async Task<ApiResponse<bool>> Handle(RevokeSessionCommand request, CancellationToken cancellationToken)
@@ -22,7 +24,22 @@ public class RevokeSessionCommandHandler(
 
         if (session == null)
         {
-            return ApiResponse<bool>.Fail("SESSION_NOT_FOUND", "Không tìm thấy phiên đăng nhập");
+            // [BUG-AUTH-11] Trả 404 thay vì 200 kèm success=false
+            throw new HR.Application.Common.Exceptions.NotFoundException("SESSION_NOT_FOUND", "Không tìm thấy phiên đăng nhập");
+        }
+
+        if (session.UserId != currentUserService.UserId)
+        {
+            var targetUser = await context.Users.FirstOrDefaultAsync(u => u.Id == session.UserId, cancellationToken);
+            if (targetUser != null)
+            {
+                await RbacChangeHelper.EnsureCanManageUserAsync(context, currentUserService, targetUser, cancellationToken);
+            }
+        }
+
+        if (session.IsRevoked)
+        {
+            return ApiResponse<bool>.Ok(true);
         }
 
         session.IsRevoked = true;

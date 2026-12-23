@@ -1,4 +1,4 @@
-# PowerShell script to run HR Integration Tests with Docker check
+﻿# PowerShell script to run HR Integration Tests with Docker check
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host "  HR PORTAL - KIỂM THỬ TÍCH HỢP (INTEGRATION TESTS)" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan

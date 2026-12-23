@@ -27,7 +27,9 @@ public class GoogleLoginCommandHandler(
     IJwtService jwtService,
     IPasswordHasher passwordHasher,
     ILogger<GoogleLoginCommandHandler> logger,
-    ICurrentUserService currentUserService) : IRequestHandler<GoogleLoginCommand, LoginResultDto>
+    ICurrentUserService currentUserService,
+    IGoogleTokenValidator googleTokenValidator,
+    ISessionValidationService? sessionValidationService = null) : IRequestHandler<GoogleLoginCommand, LoginResultDto>
 {
     public async Task<LoginResultDto> Handle(GoogleLoginCommand request, CancellationToken cancellationToken)
     {
@@ -41,47 +43,23 @@ public class GoogleLoginCommandHandler(
         string? verifiedFullName = null;
         string? verifiedAvatarUrl = null;
 
-        // Xác thực chữ ký và tính hợp lệ của token trực tiếp với Google OAuth2 API
         try
         {
-            using var httpClient = new System.Net.Http.HttpClient();
-            var response = await httpClient.GetAsync($"https://oauth2.googleapis.com/tokeninfo?id_token={Uri.EscapeDataString(request.GoogleToken.Trim())}", cancellationToken);
+            var payload = await googleTokenValidator.ValidateAsync(request.GoogleToken.Trim(), cancellationToken);
 
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new UnauthorizedException("INVALID_GOOGLE_TOKEN", "Google Token không hợp lệ hoặc đã hết hạn.");
-            }
-
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            using var doc = System.Text.Json.JsonDocument.Parse(content);
-            var root = doc.RootElement;
-
-            if (!root.TryGetProperty("email", out var emailProp) || string.IsNullOrWhiteSpace(emailProp.GetString()))
+            if (string.IsNullOrWhiteSpace(payload.Email))
             {
                 throw new UnauthorizedException("INVALID_GOOGLE_TOKEN", "Không tìm thấy thông tin email đã xác thực từ Google.");
             }
 
-            if (root.TryGetProperty("email_verified", out var verifiedProp))
+            if (!payload.EmailVerified)
             {
-                var isVerified = verifiedProp.ValueKind == System.Text.Json.JsonValueKind.True 
-                    || (verifiedProp.ValueKind == System.Text.Json.JsonValueKind.String && verifiedProp.GetString()?.ToLower() == "true");
-                if (!isVerified)
-                {
-                    throw new UnauthorizedException("UNVERIFIED_GOOGLE_EMAIL", "Email Google chưa được xác thực.");
-                }
+                throw new UnauthorizedException("UNVERIFIED_GOOGLE_EMAIL", "Email Google chưa được xác thực.");
             }
 
-            email = emailProp.GetString()!.Trim().ToLower();
-
-            if (root.TryGetProperty("name", out var nameProp))
-            {
-                verifiedFullName = nameProp.GetString();
-            }
-
-            if (root.TryGetProperty("picture", out var picProp))
-            {
-                verifiedAvatarUrl = picProp.GetString();
-            }
+            email = payload.Email.Trim().ToLowerInvariant();
+            verifiedFullName = payload.Name;
+            verifiedAvatarUrl = payload.Picture;
             logger.LogInformation("Google token verified successfully for email {Email}", email);
         }
         catch (UnauthorizedException ex)
@@ -97,7 +75,8 @@ public class GoogleLoginCommandHandler(
         }
 
         var fullName = !string.IsNullOrWhiteSpace(verifiedFullName) ? verifiedFullName : request.FullName;
-        var avatarUrl = !string.IsNullOrWhiteSpace(verifiedAvatarUrl) ? verifiedAvatarUrl : request.AvatarUrl;
+        // Avatar chỉ lấy từ payload Google đã xác minh, không tin request.AvatarUrl từ client
+        var avatarUrl = !string.IsNullOrWhiteSpace(verifiedAvatarUrl) ? verifiedAvatarUrl : null;
 
         var user = await context.Users
             .Include(u => u.Role)
@@ -175,12 +154,38 @@ public class GoogleLoginCommandHandler(
 
             if (!user.IsEmailVerified)
             {
+                // Chống pre-account-takeover: huỷ mật khẩu cũ, xoá token xác thực/đặt lại và thu hồi mọi phiên cũ
                 user.IsEmailVerified = true;
+                user.PasswordHash = passwordHasher.Hash(Guid.NewGuid().ToString("N"));
+                user.EmailVerificationToken = null;
+                user.EmailVerificationTokenExpiresAt = null;
+                user.PasswordResetToken = null;
+                user.PasswordResetTokenExpiresAt = null;
+
+                var oldSessions = await context.UserSessions
+                    .Where(s => s.UserId == user.Id && !s.IsRevoked)
+                    .ToListAsync(cancellationToken);
+                var revokeTime = DateTime.Now;
+                foreach (var s in oldSessions)
+                {
+                    s.IsRevoked = true;
+                    s.RevokedAt = revokeTime;
+                    s.RevokedBy = user.Id;
+                    sessionValidationService?.InvalidateSessionCache(s.SessionId);
+                }
+
+                var oldRefreshTokens = await context.RefreshTokens
+                    .Where(rt => rt.UserId == user.Id && !rt.IsRevoked)
+                    .ToListAsync(cancellationToken);
+                foreach (var rt in oldRefreshTokens)
+                {
+                    rt.IsRevoked = true;
+                }
             }
 
-            if (string.IsNullOrEmpty(user.AvatarUrl) && !string.IsNullOrEmpty(request.AvatarUrl))
+            if (string.IsNullOrEmpty(user.AvatarUrl) && !string.IsNullOrEmpty(verifiedAvatarUrl))
             {
-                user.AvatarUrl = request.AvatarUrl;
+                user.AvatarUrl = verifiedAvatarUrl;
             }
         }
 
@@ -205,7 +210,7 @@ public class GoogleLoginCommandHandler(
             userId: user.Id,
             username: user.Email,
             siteId: user.SiteId,
-            allowedSiteIds: Array.Empty<int>(),
+            allowedSiteIds: await context.GetAllowedSiteIdsAsync(user, cancellationToken),
             minRoleLevel: await context.GetMinRoleLevelAsync(user, cancellationToken),
             roles: roleNames,
             permissions: permissions,

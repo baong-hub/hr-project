@@ -1,3 +1,4 @@
+using HR.Application.Common.Security;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -50,7 +51,7 @@ public class AuthVerificationTests : IDisposable
             Id = 1,
             Email = "user@example.com",
             IsEmailVerified = false,
-            EmailVerificationToken = token,
+            EmailVerificationToken = TokenHasher.Hash(token),
             EmailVerificationTokenExpiresAt = DateTime.UtcNow.AddHours(5)
         };
         _context.Users.Add(user);
@@ -78,7 +79,7 @@ public class AuthVerificationTests : IDisposable
             Id = 2,
             Email = "expired@example.com",
             IsEmailVerified = false,
-            EmailVerificationToken = token,
+            EmailVerificationToken = TokenHasher.Hash(token),
             EmailVerificationTokenExpiresAt = DateTime.UtcNow.AddHours(-1)
         };
         _context.Users.Add(user);
@@ -103,7 +104,7 @@ public class AuthVerificationTests : IDisposable
         _context.Users.Add(user);
         await _context.SaveChangesAsync();
 
-        var handler = new ForgotPasswordCommandHandler(_context, _emailService, _configuration);
+        var handler = new ForgotPasswordCommandHandler(_context, new SyncEmailQueue(_emailService), _configuration);
 
         // Act
         var result = await handler.Handle(new ForgotPasswordCommand("forgot@example.com"), CancellationToken.None);
@@ -132,7 +133,7 @@ public class AuthVerificationTests : IDisposable
             Id = 4,
             Email = "reset@example.com",
             PasswordHash = "old_hash",
-            PasswordResetToken = token,
+            PasswordResetToken = TokenHasher.Hash(token),
             PasswordResetTokenExpiresAt = DateTime.UtcNow.AddMinutes(30)
         };
         _context.Users.Add(user);

@@ -27,6 +27,7 @@ public class GetAuthorizedMenusQueryHandler(IApplicationDbContext context, ICurr
         var allMenus = await context.Menus
             .AsNoTracking()
             .Include(m => m.Permissions)
+            .Where(m => m.IsActive) // [BUG-AUTH-06] Menu tắt (và nhánh con của nó) không trả về, kể cả Super Admin
             .OrderBy(m => m.SortOrder)
             .ToListAsync(cancellationToken);
 
@@ -58,9 +59,11 @@ public class GetAuthorizedMenusQueryHandler(IApplicationDbContext context, ICurr
                 
             if (!userRolesList.Any())
             {
+                // [BUG-AUTH-05] Vai trò chính đã tắt thì không cấp menu của vai trò đó
                 var userObj = await context.Users
+                    .Include(u => u.Role)
                     .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
-                if (userObj != null)
+                if (userObj != null && userObj.Role.IsActive)
                 {
                     userRolesList.Add(userObj.RoleId);
                 }

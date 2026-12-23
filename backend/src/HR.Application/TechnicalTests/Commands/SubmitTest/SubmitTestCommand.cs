@@ -51,6 +51,26 @@ public class SubmitTestCommandHandler(
         }
 
         var now = DateTime.Now;
+
+        // Chỉ nộp được bài đã bắt đầu tính giờ và còn trong thời gian làm bài (cùng quy tắc với StartTest: 2 phút dự phòng)
+        if (test.Status == TechnicalTestStatus.EXPIRED)
+        {
+            throw new BadRequestException("TEST_TIME_EXPIRED", "Thời gian làm bài thi đã kết thúc.");
+        }
+
+        if (test.StartTime == null || test.Status == TechnicalTestStatus.PENDING)
+        {
+            throw new BadRequestException("TEST_NOT_STARTED", "Bài kiểm tra chưa được bắt đầu, không thể nộp bài.");
+        }
+
+        if (now > test.StartTime.Value.AddMinutes(test.DurationMinutes).AddMinutes(2))
+        {
+            test.Status = TechnicalTestStatus.EXPIRED;
+            test.UpdatedAt = now;
+            await context.SaveChangesAsync(cancellationToken);
+            throw new BadRequestException("TEST_TIME_EXPIRED", "Thời gian làm bài thi đã kết thúc.");
+        }
+
         test.SubmittedAt = now;
 
         // Parse danh sách câu hỏi gốc từ đề thi
@@ -68,7 +88,10 @@ public class SubmitTestCommandHandler(
         catch { }
 
         var totalQuestions = questions.Count > 0 ? questions.Count : (test.TotalQuestions > 0 ? test.TotalQuestions : 1);
-        var answersMap = request.Answers?.ToDictionary(a => a.QuestionId, a => a.SelectedOptionIndex)
+        // Gửi trùng QuestionId (double-click, client lỗi) thì lấy đáp án cuối thay vì ném ArgumentException -> 500
+        var answersMap = request.Answers?
+                             .GroupBy(a => a.QuestionId)
+                             .ToDictionary(g => g.Key, g => g.Last().SelectedOptionIndex)
                          ?? new Dictionary<int, int>();
 
         int correctCount = 0;
@@ -76,7 +99,11 @@ public class SubmitTestCommandHandler(
 
         foreach (var q in questions)
         {
-            answersMap.TryGetValue(q.Id, out var selectedIndex);
+            // Câu không có trong bài nộp = bỏ trống (-1), không được coi là chọn phương án A (0)
+            if (!answersMap.TryGetValue(q.Id, out var selectedIndex))
+            {
+                selectedIndex = -1;
+            }
             var isCorrect = selectedIndex == q.CorrectOptionIndex;
             if (isCorrect)
             {

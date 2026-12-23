@@ -15,7 +15,7 @@ namespace HR.API.Controllers;
 [ApiController]
 [Route("api/v1/master-data")]
 [Authorize]
-public class MasterDataController(ApplicationDbContext context, ICacheService cacheService) : ControllerBase
+public partial class MasterDataController(ApplicationDbContext context, ICacheService cacheService) : ControllerBase
 {
     private const string CACHE_PREFIX = "masterdata";
 
@@ -85,6 +85,8 @@ public class MasterDataController(ApplicationDbContext context, ICacheService ca
     [RequirePermission("master-data:create")]
     public async Task<IActionResult> Create([FromBody] MasterDataCategoryDto dto)
     {
+        ValidateDto(dto);
+        await EnsureCodeNotDuplicatedAsync(dto.Type, dto.Code, null);
         var entity = new MasterDataCategory
         {
             Type = dto.Type,
@@ -109,6 +111,8 @@ public class MasterDataController(ApplicationDbContext context, ICacheService ca
         if (entity == null || entity.DeletedAt != null)
             return NotFound(ApiResponse<object>.Fail("NOT_FOUND", "Không tìm thấy danh mục"));
 
+        ValidateDto(dto);
+        await EnsureCodeNotDuplicatedAsync(dto.Type, dto.Code, id);
         entity.Type = dto.Type;
         entity.Code = dto.Code;
         entity.Name = dto.Name;
@@ -134,6 +138,37 @@ public class MasterDataController(ApplicationDbContext context, ICacheService ca
 
         await cacheService.RemoveByPrefixAsync(CACHE_PREFIX);
         return Ok(ApiResponse<object>.Ok(true));
+    }
+}
+
+public partial class MasterDataController
+{
+    /// <summary>[BUG-MD-02] (Type, Code) không trùng giữa các mục chưa xoá → 409 MASTER_DATA_CODE_DUPLICATED.</summary>
+    private async Task EnsureCodeNotDuplicatedAsync(string type, string code, int? excludeId)
+    {
+        var duplicated = await context.MasterDataCategories.AnyAsync(m =>
+            m.Type == type && m.Code == code && m.DeletedAt == null && (excludeId == null || m.Id != excludeId));
+        if (duplicated)
+            throw new HR.Application.Common.Exceptions.ConflictException("MASTER_DATA_CODE_DUPLICATED", "Mã danh mục đã tồn tại trong loại này.");
+    }
+
+    /// <summary>[BUG-MD-01] Type/Code/Name bắt buộc; độ dài tối đa 50/50/255, Description 500.</summary>
+    internal static void ValidateDto(MasterDataCategoryDto dto)
+    {
+        var errors = new Dictionary<string, string[]>();
+        void Check(string field, string? value, int max, bool required)
+        {
+            if (required && string.IsNullOrWhiteSpace(value))
+                errors[field] = new[] { $"{field} không được để trống." };
+            else if (value != null && value.Length > max)
+                errors[field] = new[] { $"{field} tối đa {max} ký tự." };
+        }
+        Check("type", dto.Type, 50, true);
+        Check("code", dto.Code, 50, true);
+        Check("name", dto.Name, 255, true);
+        Check("description", dto.Description, 500, false);
+        if (errors.Count > 0)
+            throw new HR.Application.Common.Exceptions.ValidationException(errors);
     }
 }
 

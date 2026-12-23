@@ -1099,9 +1099,11 @@ BẠN BẮT BUỘC CHỈ ĐƯỢC TRẢ VỀ JSON THUẦN TÚY KHÔNG KÈM MARKD
         var candidateCity = candidate?.User?.Address ?? "";
 
         // 2. Fetch Active Jobs
+        var today = DateTime.Today;
         var jobs = await _context.Jobs
             .Include(j => j.Company)
-            .Where(j => j.DeletedAt == null && j.Status == HR.Domain.Enums.JobStatus.PUBLISHED)
+            // [BUG-INTG-05] Bỏ tin đã quá hạn nhưng tác vụ nền chưa kịp đóng
+            .Where(j => j.DeletedAt == null && j.Status == HR.Domain.Enums.JobStatus.PUBLISHED && j.ExpiredAt >= today)
             .OrderByDescending(j => j.CreatedAt)
             .Take(50)
             .ToListAsync(cancellationToken);

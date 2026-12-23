@@ -31,12 +31,18 @@ public class CreateJobOfferCommandHandler(
             throw new BadRequestException("INVALID_SALARY", "Mức lương cơ bản phải lớn hơn 0.");
         }
 
+        // [BUG-OFFER-03] Phụ cấp âm làm giảm tổng lương và gửi số sai trong email/ZNS
+        if (req.Allowance < 0)
+        {
+            throw new BadRequestException("INVALID_ALLOWANCE", "Phụ cấp không được âm.");
+        }
+
         if (req.ExpiryDate <= DateTime.Now)
         {
             throw new BadRequestException("INVALID_EXPIRY_DATE", "Hạn chót phản hồi phải ở tương lai.");
         }
 
-        if (req.StartDate <= DateTime.Now.Date)
+        if (req.StartDate.Date < DateTime.Now.Date) // [BUG-OFFER-02] hôm nay (kể cả 00:00) là hợp lệ
         {
             throw new BadRequestException("INVALID_START_DATE", "Ngày dự kiến nhận việc phải lớn hơn hoặc bằng ngày hôm nay.");
         }

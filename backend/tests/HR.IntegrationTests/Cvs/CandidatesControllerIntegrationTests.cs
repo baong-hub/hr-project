@@ -147,4 +147,28 @@ public class CandidatesControllerIntegrationTests : IAsyncLifetime
         var isDefault = await _factory.WithDbAsync(db => db.CandidateCvs.AsNoTracking().Where(c => c.Id == otherCvId).Select(c => c.IsDefault).SingleAsync());
         isDefault.Should().BeFalse();
     }
+
+    // CV-IT-006 [BUG-CV-01]
+    [Fact]
+    public async Task UpdateProfile_KyNangTrungTenKhacHoaThuong_TraVe200VaMotLienKet()
+    {
+        await _factory.WithDbAsync(async db =>
+        {
+            await TestDatabaseHelper.CreateCandidateAsync(db, 60);
+            db.Skills.Add(new Skill { SkillName = "Java", Category = "Backend" });
+            await db.SaveChangesAsync();
+        });
+        var client = await _factory.CreateClientForUserAsync(60);
+
+        var response = await client.PutAsJsonAsync("/api/v1/candidates/profile",
+            new HR.Application.Cvs.Commands.UpdateProfile.UpdateProfileCommand("Java, java", null, "PUBLIC"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await _factory.WithDbAsync(async db =>
+        {
+            var skillIds = await db.CandidateSkills.Where(cs => cs.CandidateId == 60).Select(cs => cs.SkillId).ToListAsync();
+            skillIds.Should().ContainSingle();
+            (await db.Skills.CountAsync(s => s.SkillName == "Java")).Should().Be(1);
+        });
+    }
 }

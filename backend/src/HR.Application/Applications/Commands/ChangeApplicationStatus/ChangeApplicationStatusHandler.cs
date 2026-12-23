@@ -64,6 +64,18 @@ public class ChangeApplicationStatusHandler(
             app.UpdatedAt = DateTime.Now;
             app.UpdatedBy = userId;
 
+            if (newStatus == ApplicationStatus.REJECTED || newStatus == ApplicationStatus.WITHDRAWN)
+            {
+                var pendingOffers = await context.JobOffers
+                    .Where(o => o.ApplicationId == app.Id && (o.Status == JobOfferStatus.PENDING || o.Status == JobOfferStatus.NEGOTIATING))
+                    .ToListAsync(cancellationToken);
+                foreach (var offer in pendingOffers)
+                {
+                    offer.Status = JobOfferStatus.CANCELLED;
+                    offer.UpdatedAt = DateTime.Now;
+                }
+            }
+
             await context.SaveChangesAsync(cancellationToken);
 
             var company = job != null ? (job.Company ?? await context.Companies.FirstOrDefaultAsync(c => c.Id == job.CompanyId, cancellationToken)) : null;

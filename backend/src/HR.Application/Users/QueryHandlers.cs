@@ -16,7 +16,13 @@ public class GetUsersQueryHandler(IApplicationDbContext context, ICurrentUserSer
 
         var query = context.Users.Include(u => u.Site).AsNoTracking();
 
-        if (scope == DataScope.SITE)
+        if (scope == DataScope.OWN)
+        {
+            // [BUG-USER-09] Phạm vi OWN ở cả user-role:view và user:view: chỉ thấy chính mình
+            var selfId = currentUserService.UserId;
+            query = query.Where(x => x.Id == selfId);
+        }
+        else if (scope == DataScope.SITE)
         {
             var siteId = request.SiteId ?? currentUserService.SiteId;
             if (siteId > 0)

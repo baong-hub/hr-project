@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace HR.Application.Common.Behaviors;
 
 public class ActivityLogBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
-    where TRequest : IRequest<TResponse>
+    where TRequest : notnull
 {
     private readonly IActivityLogService _activityLogService;
     private readonly IApplicationDbContext _context;

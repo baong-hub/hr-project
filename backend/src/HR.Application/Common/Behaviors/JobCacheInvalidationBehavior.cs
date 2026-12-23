@@ -8,7 +8,7 @@ namespace HR.Application.Common.Behaviors;
 /// để tin vừa đóng / xóa / bị khóa / vừa được duyệt không còn sai lệch trên trang công khai.
 /// </summary>
 public class JobCacheInvalidationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
-    where TRequest : IRequest<TResponse>
+    where TRequest : notnull
 {
     public const string PublicJobsCachePrefix = "jobs:public:";
 

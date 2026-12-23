@@ -22,6 +22,9 @@ public class GetNotificationsQueryHandler(
         CancellationToken cancellationToken)
     {
         var userId = _currentUserService.UserId;
+        // [BUG-NOTI-01] Chuẩn hoá phân trang: page ≤ 0 → 1, pageSize ≤ 0 → 10, tối đa 100
+        var page = request.Page < 1 ? 1 : request.Page;
+        var pageSize = request.PageSize < 1 ? 10 : System.Math.Min(request.PageSize, 100);
 
         var query = _context.Notifications
             .AsNoTracking()
@@ -31,8 +34,8 @@ public class GetNotificationsQueryHandler(
         var totalItems = await query.CountAsync(cancellationToken);
 
         var items = await query
-            .Skip((request.Page - 1) * request.PageSize)
-            .Take(request.PageSize)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .Select(n => new NotificationDto(
                 n.Id,
                 n.Title,
@@ -49,8 +52,8 @@ public class GetNotificationsQueryHandler(
             Items = items,
             Meta = new PagingMeta
             {
-                Page = request.Page,
-                PageSize = request.PageSize,
+                Page = page,
+                PageSize = pageSize,
                 Total = totalItems
             }
         };

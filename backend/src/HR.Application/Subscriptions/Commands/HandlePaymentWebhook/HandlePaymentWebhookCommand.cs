@@ -70,9 +70,9 @@ public class HandlePaymentWebhookCommandHandler(
             return false;
         }
 
-        // Parse orderId format: HR_SUB_{companyId}_{timestamp}_{plan}
+        // Parse orderId format: HR_SUB_{companyId}_{timestamp}_{plan}[_{uniqueSuffix}]
         var parts = req.OrderId.Split('_');
-        if (parts.Length < 5 || !int.TryParse(parts[2], out int companyId) || !long.TryParse(parts[3], out long orderTimestamp)
+        if (parts.Length < 5 || !int.TryParse(parts[2], out int companyId) || !long.TryParse(parts[3], out _)
             || !Enum.TryParse<SubscriptionPlan>(parts[4], out var plan))
         {
             throw new BadRequestException("INVALID_ORDER_ID", "Mã đơn hàng không hợp lệ.");
@@ -95,21 +95,29 @@ public class HandlePaymentWebhookCommandHandler(
             throw new NotFoundException("COMPANY_NOT_FOUND", "Doanh nghiệp không tồn tại.");
         }
 
+        // Chống xử lý lặp theo từng OrderId (bảng payment_transactions có unique index trên OrderId)
+        var alreadyProcessed = await context.PaymentTransactions
+            .AnyAsync(t => t.OrderId == req.OrderId, cancellationToken);
+
         var sub = await context.CompanySubscriptions
             .FirstOrDefaultAsync(s => s.CompanyId == companyId && s.DeletedAt == null, cancellationToken);
 
-        // Chống replay: cổng thanh toán retry webhook, mỗi lần retry không được cộng thêm tháng.
-        // OrderId chứa timestamp tăng dần, nên mọi đơn cũ hơn hoặc bằng đơn đã xử lý gần nhất đều bị bỏ qua.
-        if (sub?.LastPaymentOrderId is { } lastOrderId)
+        if (alreadyProcessed || sub?.LastPaymentOrderId == req.OrderId)
         {
-            var lastParts = lastOrderId.Split('_');
-            if (lastOrderId == req.OrderId
-                || (lastParts.Length >= 5 && long.TryParse(lastParts[3], out var lastTimestamp) && orderTimestamp <= lastTimestamp))
-            {
-                logger.LogWarning("Duplicate/replayed payment webhook ignored: OrderId={OrderId}", req.OrderId);
-                return true;
-            }
+            logger.LogWarning("Duplicate/replayed payment webhook ignored: OrderId={OrderId}", req.OrderId);
+            return true;
         }
+
+        context.PaymentTransactions.Add(new PaymentTransaction
+        {
+            OrderId = req.OrderId,
+            CompanyId = companyId,
+            PlanName = plan,
+            Months = months,
+            Amount = req.Amount,
+            Status = req.Status,
+            PaidAt = DateTime.Now
+        });
 
         int maxJobs = limits.MaxJobs, maxCv = limits.MaxCvViews, maxRecruiters = limits.MaxRecruiters;
         bool ai = limits.AiScreening;

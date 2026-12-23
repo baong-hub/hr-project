@@ -18,12 +18,18 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, LoginRes
     private readonly IApplicationDbContext _context;
     private readonly IJwtService _jwtService;
     private readonly ICurrentUserService _currentUserService;
+    private readonly ISessionValidationService? _sessionValidationService;
 
-    public RefreshTokenHandler(IApplicationDbContext context, IJwtService jwtService, ICurrentUserService currentUserService)
+    public RefreshTokenHandler(
+        IApplicationDbContext context,
+        IJwtService jwtService,
+        ICurrentUserService currentUserService,
+        ISessionValidationService? sessionValidationService = null)
     {
         _currentUserService = currentUserService;
         _context = context;
         _jwtService = jwtService;
+        _sessionValidationService = sessionValidationService;
     }
 
     public async Task<LoginResultDto> Handle(RefreshTokenCommand request, CancellationToken cancellationToken)
@@ -33,7 +39,35 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, LoginRes
             .ThenInclude(u => u.Role)
             .FirstOrDefaultAsync(rt => rt.Token == request.RefreshToken, cancellationToken);
 
-        if (tokenRecord == null || tokenRecord.IsRevoked || tokenRecord.ExpiresAt < DateTime.UtcNow)
+        if (tokenRecord != null && tokenRecord.IsRevoked)
+        {
+            // Phát hiện dùng lại refresh token đã xoay: thu hồi toàn bộ phiên và refresh token còn hiệu lực của user
+            var activeSessions = await _context.UserSessions
+                .Where(s => s.UserId == tokenRecord.UserId && !s.IsRevoked)
+                .ToListAsync(cancellationToken);
+            var now = DateTime.Now;
+            foreach (var activeSession in activeSessions)
+            {
+                activeSession.IsRevoked = true;
+                activeSession.RevokedAt = now;
+                activeSession.RevokedBy = tokenRecord.UserId;
+                _sessionValidationService?.InvalidateSessionCache(activeSession.SessionId);
+            }
+
+            var activeTokens = await _context.RefreshTokens
+                .Where(rt => rt.UserId == tokenRecord.UserId && !rt.IsRevoked)
+                .ToListAsync(cancellationToken);
+            foreach (var activeToken in activeTokens)
+            {
+                activeToken.IsRevoked = true;
+            }
+
+            await _context.SaveChangesAsync(cancellationToken);
+            throw new UnauthorizedException("AUTH_INVALID_REFRESH_TOKEN", "Refresh Token không hợp lệ hoặc đã bị thu hồi");
+        }
+
+        // [BUG-AUTH-10] Tài khoản đã xoá mềm không được làm mới token
+        if (tokenRecord == null || tokenRecord.ExpiresAt < DateTime.UtcNow || tokenRecord.User.DeletedAt != null)
         {
             throw new UnauthorizedException("AUTH_INVALID_REFRESH_TOKEN", "Refresh Token không hợp lệ hoặc đã hết hạn");
         }
@@ -83,8 +117,8 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, LoginRes
         var accessToken = _jwtService.GenerateToken(
             userId: tokenRecord.User.Id,
             username: tokenRecord.User.Email,
-            siteId: 0,
-            allowedSiteIds: Array.Empty<int>(),
+            siteId: tokenRecord.User.SiteId,
+            allowedSiteIds: await _context.GetAllowedSiteIdsAsync(tokenRecord.User, cancellationToken),
             minRoleLevel: await _context.GetMinRoleLevelAsync(tokenRecord.User, cancellationToken),
             roles: roleNames,
             permissions: permissions,

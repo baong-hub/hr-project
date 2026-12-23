@@ -44,14 +44,24 @@ public static class PdfFileValidator
             // Kiểm tra các byte đứng trước %PDF-: chỉ cho phép BOM, khoảng trắng, dấu xuống dòng hoặc comment (%)
             // Chống tuyệt đối file giả mạo HTML/SVG/XML (chứa <html, <script, <?xml, <svg)
             var preamble = span[..magicIndex];
+            var inComment = false;
             foreach (var b in preamble)
             {
-                // Cho phép: space (0x20), tab (0x09), CR (0x0D), LF (0x0A), % (0x25), UTF-8 BOM (0xEF, 0xBB, 0xBF)
-                if (b == 0x20 || b == 0x09 || b == 0x0D || b == 0x0A || b == 0x25 ||
+                if (inComment)
+                {
+                    // [BUG-CV-02] Dòng comment (%...) được bỏ qua tới hết dòng; vẫn chặn '<' để không lọt HTML/SVG/XML
+                    if (b == 0x0D || b == 0x0A) { inComment = false; continue; }
+                    if (b == 0x3C) return false;
+                    continue;
+                }
+
+                // Cho phép: space (0x20), tab (0x09), CR (0x0D), LF (0x0A), UTF-8 BOM (0xEF, 0xBB, 0xBF)
+                if (b == 0x20 || b == 0x09 || b == 0x0D || b == 0x0A ||
                     b == 0xEF || b == 0xBB || b == 0xBF)
                 {
                     continue;
                 }
+                if (b == 0x25) { inComment = true; continue; } // % mở comment
                 return false;
             }
 

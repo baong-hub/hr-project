@@ -1,11 +1,13 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using HR.Application.Common.Exceptions;
 using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Models;
 using HR.Domain.Entities;
 using HR.Domain.Enums;
+using HR.Domain.Rules;
 using HR.Infrastructure.Persistence;
 using HR.Infrastructure.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -391,9 +393,7 @@ public class MessagesController(
         }
 
         var candidateUserId = app.Candidate.UserId;
-        var employer = await context.Employers
-            .FirstOrDefaultAsync(e => e.CompanyId == app.Job.CompanyId && e.DeletedAt == null);
-        var employerUserId = employer?.UserId ?? userId;
+        var employerUserId = await ResolveEmployerUserIdAsync(app.Job.CompanyId, userId);
 
         // Tìm conversation hiện có giữa Ứng viên và Nhà tuyển dụng
         var convo = await context.Conversations
@@ -463,9 +463,7 @@ public class MessagesController(
 
             if (app != null && await context.CanAccessCandidateRecordAsync(currentUserService, app.CandidateId, app.Job.CompanyId, HttpContext.RequestAborted))
             {
-                var employer = await context.Employers
-                    .FirstOrDefaultAsync(e => e.CompanyId == app.Job.CompanyId && e.DeletedAt == null);
-                var employerUserId = employer?.UserId ?? userId;
+                var employerUserId = await ResolveEmployerUserIdAsync(app.Job.CompanyId, userId);
 
                 convo = await context.Conversations
                     .Where(c => c.DeletedAt == null && 
@@ -628,7 +626,18 @@ public class MessagesController(
             return NotFound(ApiResponse<object>.Fail("APPLICATION_NOT_FOUND", "Hồ sơ ứng tuyển không tồn tại."));
         }
 
-        // 1. Cập nhật trạng thái sang SHORTLISTED (Phù hợp)
+        // 1. Cập nhật trạng thái sang SHORTLISTED (Phù hợp) — cùng quy tắc vòng đời với ChangeApplicationStatus:
+        //    đơn đã kết thúc hoặc đã qua vòng (INTERVIEW/OFFER) không được kéo lùi về SHORTLISTED
+        if (app.Status is ApplicationStatus.HIRED or ApplicationStatus.REJECTED)
+        {
+            throw new BadRequestException("APPLICATION_STATUS_FINAL", "Trạng thái đơn nộp đã hoàn thành, không thể sửa đổi.");
+        }
+        if (!ApplicationStatusRules.CanTransition(app.Status, ApplicationStatus.SHORTLISTED))
+        {
+            throw new BadRequestException("APPLICATION_INVALID_STATUS_TRANSITION",
+                $"Không thể chuyển hồ sơ từ {app.Status} sang SHORTLISTED.");
+        }
+
         app.Status = ApplicationStatus.SHORTLISTED;
         app.UpdatedAt = DateTime.Now;
         app.UpdatedBy = userId;
@@ -667,9 +676,7 @@ public class MessagesController(
         }
 
         // 4. Tìm hoặc tạo Conversation duy nhất giữa Ứng viên và Doanh nghiệp
-        var employer = await context.Employers
-            .FirstOrDefaultAsync(e => e.CompanyId == app.Job.CompanyId && e.DeletedAt == null);
-        var employerUserId = employer?.UserId ?? userId;
+        var employerUserId = await ResolveEmployerUserIdAsync(app.Job.CompanyId, userId);
 
         var convo = await context.Conversations
             .Where(c => c.DeletedAt == null && 
@@ -756,6 +763,24 @@ public class MessagesController(
         }));
     }
 
+    /// <summary>
+    /// [BUG-MSG-02] Người đại diện NTD trong hội thoại: recruiter đang thao tác nếu thuộc công ty của tin;
+    /// chỉ lùi về employer đầu tiên của công ty khi người thao tác không phải thành viên công ty (Admin).
+    /// </summary>
+    private async Task<int> ResolveEmployerUserIdAsync(int companyId, int userId)
+    {
+        var isCompanyMember = await context.Employers
+            .AnyAsync(e => e.CompanyId == companyId && e.UserId == userId && e.DeletedAt == null);
+        if (isCompanyMember) return userId;
+
+        var firstEmployerUserId = await context.Employers
+            .Where(e => e.CompanyId == companyId && e.DeletedAt == null)
+            .OrderBy(e => e.Id)
+            .Select(e => (int?)e.UserId)
+            .FirstOrDefaultAsync();
+        return firstEmployerUserId ?? userId;
+    }
+
     public class DirectChatRequestDto
     {
         public int CandidateUserId { get; set; }
@@ -775,8 +800,10 @@ public class MessagesController(
             .Include(c => c.User)
             .FirstOrDefaultAsync(c => c.Id == dto.CandidateUserId && c.DeletedAt == null);
 
-        var candidateUser = candidate?.User ?? await context.Users.FirstOrDefaultAsync(u => u.Id == dto.CandidateUserId);
-        if (candidateUser == null)
+        // [BUG-MSG-03] Chỉ chat trực tiếp với ứng viên thật (có hồ sơ Candidate, chưa xoá);
+        // không lùi về bảng Users (Admin/NTD khác/tài khoản đã xoá)
+        var candidateUser = candidate?.User;
+        if (candidateUser == null || candidateUser.DeletedAt != null)
         {
             return NotFound(ApiResponse<object>.Fail("CANDIDATE_NOT_FOUND", "Không tìm thấy thông tin ứng viên."));
         }

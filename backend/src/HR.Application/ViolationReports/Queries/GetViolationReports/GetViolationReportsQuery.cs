@@ -33,7 +33,8 @@ public class GetViolationReportsQueryHandler(IApplicationDbContext context) : IR
 
         var totalCount = await query.CountAsync(cancellationToken);
         var page = request.Page <= 0 ? 1 : request.Page;
-        var pageSize = request.PageSize <= 0 ? 20 : request.PageSize;
+        // [BUG-VIO-04] Giới hạn tối đa 100 như các danh sách khác (tránh pageSize = 10000 tải toàn bộ bảng)
+        var pageSize = request.PageSize <= 0 ? 20 : Math.Min(request.PageSize, 100);
 
         var items = await query
             .OrderByDescending(r => r.CreatedAt)
@@ -58,7 +59,8 @@ public class GetViolationReportsQueryHandler(IApplicationDbContext context) : IR
             {
                 Id = r.Id,
                 ReporterId = r.ReporterId,
-                ReporterName = r.Reporter?.FullName ?? r.Reporter?.User?.FullName ?? "Ứng viên",
+                // [BUG-VIO-03] Bỏ qua tên rỗng/khoảng trắng
+                ReporterName = HR.Application.Common.Helpers.TextHelper.FirstNonBlank(r.Reporter?.FullName, r.Reporter?.User?.FullName, r.Reporter?.User?.Username) ?? "Ứng viên",
                 TargetType = r.TargetType,
                 TargetId = r.TargetId,
                 TargetTitle = targetTitle,
@@ -67,7 +69,7 @@ public class GetViolationReportsQueryHandler(IApplicationDbContext context) : IR
                 Status = r.Status,
                 Resolution = r.Resolution,
                 ResolvedById = r.ResolvedById,
-                ResolvedByName = r.ResolvedBy?.FullName ?? r.ResolvedBy?.Username,
+                ResolvedByName = HR.Application.Common.Helpers.TextHelper.FirstNonBlank(r.ResolvedBy?.FullName, r.ResolvedBy?.Username),
                 CreatedAt = r.CreatedAt,
                 UpdatedAt = r.UpdatedAt
             };

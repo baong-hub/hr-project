@@ -48,6 +48,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<ViolationReport> ViolationReports => Set<ViolationReport>();
     public DbSet<RecruitmentCampaign> RecruitmentCampaigns => Set<RecruitmentCampaign>();
     public DbSet<CompanySubscription> CompanySubscriptions => Set<CompanySubscription>();
+    public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
     public DbSet<CandidateContactUnlock> CandidateContactUnlocks => Set<CandidateContactUnlock>();
     public DbSet<ContactRequest> ContactRequests => Set<ContactRequest>();
     public DbSet<CandidateEducation> CandidateEducations => Set<CandidateEducation>();
@@ -165,14 +166,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
                 }
             }
 
-            if (entry.State == EntityState.Added)
-            {
-                var isActiveProp = entry.Metadata.FindProperty("IsActive");
-                if (isActiveProp != null && isActiveProp.ClrType == typeof(bool))
-                {
-                    entry.Property("IsActive").CurrentValue = true;
-                }
-            }
+            // [BUG-INTG-01][BUG-RBAC-01] Không ép IsActive = true khi thêm mới: mặc định true đã đặt ở entity,
+            // bản ghi được tạo có chủ đích ở trạng thái tắt (seed, nhân bản, import) phải giữ nguyên.
         }
         
         try
@@ -181,10 +176,14 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         }
         catch (Exception)
         {
+            // [BUG-RBAC-07] Chỉ ghi loại entity và khoá chính, KHÔNG ghi giá trị cột (mật khẩu băm, token...)
             foreach (var entry in ChangeTracker.Entries().Where(e => e.State == EntityState.Added))
             {
-                var props = string.Join(", ", entry.CurrentValues.Properties.Select(p => $"{p.Name}={entry.CurrentValues[p]}"));
-                Console.WriteLine($"FAILED ENTITY: {entry.Entity.GetType().Name} - {props}");
+                var key = entry.Metadata.FindPrimaryKey();
+                var keyText = key == null
+                    ? ""
+                    : string.Join(", ", key.Properties.Select(p => $"{p.Name}={entry.CurrentValues[p]}"));
+                Console.WriteLine($"FAILED ENTITY: {entry.Entity.GetType().Name} ({keyText})");
             }
             throw;
         }

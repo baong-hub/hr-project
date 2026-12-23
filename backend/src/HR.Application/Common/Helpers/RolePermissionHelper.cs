@@ -26,6 +26,20 @@ public static class RolePermissionHelper
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// [BUG-RBAC-11] Các chi nhánh user được truy cập (site chính + user_sites), dùng cho claim "allowedSites".
+    /// Trước đây token luôn mang allowedSites rỗng nên người có phạm vi SITE không thấy dữ liệu của chính site mình.
+    /// </summary>
+    public static async Task<List<int>> GetAllowedSiteIdsAsync(this IApplicationDbContext context, User user, CancellationToken cancellationToken)
+    {
+        var siteIds = await context.UserSites
+            .Where(us => us.UserId == user.Id)
+            .Select(us => us.SiteId)
+            .ToListAsync(cancellationToken);
+        if (user.SiteId > 0 && !siteIds.Contains(user.SiteId)) siteIds.Insert(0, user.SiteId);
+        return siteIds.Distinct().ToList();
+    }
+
     /// <summary>Tên các vai trò đang kích hoạt của user, vai trò chính đứng đầu (claim Role trong JWT).</summary>
     public static async Task<List<string>> GetActiveRoleNamesAsync(this IApplicationDbContext context, User user, CancellationToken cancellationToken)
     {

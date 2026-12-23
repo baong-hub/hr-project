@@ -39,7 +39,8 @@ public class CreateCheckoutCommandHandler(
 
         var months = Math.Clamp(request.Months, 1, 24); // chặn số tháng âm / quá lớn
         var totalAmount = SubscriptionPlanCatalog.TotalPrice(request.Plan, months); // từ 12 tháng giảm 20%
-        var orderId = $"HR_SUB_{employer.CompanyId}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{request.Plan}";
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var orderId = $"HR_SUB_{employer.CompanyId}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{request.Plan}_{uniqueSuffix}";
 
         // Tích hợp chuẩn VietQR & Cổng thanh toán trực tuyến
         var bankBin = "970422"; // MBBank NAPAS BIN

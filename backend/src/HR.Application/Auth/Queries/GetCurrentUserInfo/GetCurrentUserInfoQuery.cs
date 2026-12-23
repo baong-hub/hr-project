@@ -22,7 +22,7 @@ public class GetCurrentUserInfoQueryHandler(IApplicationDbContext context, ICurr
             .Include(u => u.Candidate)
             .Include(u => u.Employer)
                 .ThenInclude(e => e!.Company)
-            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken)
+            .FirstOrDefaultAsync(u => u.Id == userId && u.DeletedAt == null && u.IsActive, cancellationToken) // [BUG-AUTH-10]
             ?? throw new UnauthorizedException("AUTH_USER_NOT_FOUND", "Không tìm thấy tài khoản đăng nhập.");
 
         var permissions = await context.GetEffectivePermissionCodesAsync(user, cancellationToken);

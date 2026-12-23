@@ -12,7 +12,7 @@ public record ResendVerificationEmailCommand(string Email) : IRequest<bool>;
 
 public class ResendVerificationEmailCommandHandler(
     IApplicationDbContext context,
-    IEmailService emailService,
+    IBackgroundEmailQueue emailQueue,
     Microsoft.Extensions.Configuration.IConfiguration configuration) : IRequestHandler<ResendVerificationEmailCommand, bool>
 {
     public async Task<bool> Handle(ResendVerificationEmailCommand request, CancellationToken cancellationToken)
@@ -38,7 +38,7 @@ public class ResendVerificationEmailCommandHandler(
         }
 
         var token = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
-        user.EmailVerificationToken = token;
+        user.EmailVerificationToken = HR.Application.Common.Security.TokenHasher.Hash(token);
         user.EmailVerificationTokenExpiresAt = DateTime.UtcNow.AddHours(24);
 
         await context.SaveChangesAsync(cancellationToken);
@@ -56,7 +56,8 @@ public class ResendVerificationEmailCommandHandler(
                 <p style=""color: #64748b; font-size: 13px;"">Liên kết này có hiệu lực trong vòng 24 giờ. Nếu bạn không thực hiện đăng ký tài khoản này, vui lòng bỏ qua email.</p>
             </div>";
 
-        await emailService.SendEmailAsync(user.Email, "[HR Portal] Xác thực tài khoản của bạn", body, cancellationToken);
+        // [BUG-AUTH-04] Đưa vào hàng đợi, không chờ SMTP
+        await emailQueue.QueueEmailAsync(user.Email, "[HR Portal] Xác thực tài khoản của bạn", body, cancellationToken);
         return true;
     }
 }

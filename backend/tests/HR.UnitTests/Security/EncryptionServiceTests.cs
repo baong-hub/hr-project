@@ -69,4 +69,17 @@ public class EncryptionServiceTests
         // Assert - should not throw, gracefully returns input
         result.Should().Be(invalidCipher);
     }
+
+    // SET-UT-026
+    [Fact]
+    public void EncryptionService_ThieuKhoaMaHoa_NemInvalidOperationException()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Security:EncryptionKey"] = "  " })
+            .Build();
+
+        var act = () => new EncryptionService(config);
+
+        act.Should().Throw<InvalidOperationException>();
+    }
 }

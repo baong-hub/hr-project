@@ -52,6 +52,17 @@ public class GetSalaryInsightsHandler : IRequestHandler<GetSalaryInsightsQuery, 
         ("Sales / Kinh doanh", ["sales", "kinh doanh", "bán hàng"]),
     ];
 
+    // [BUG-RPT-03] Các từ khoá là tiền tố của từ khác (java ⊂ javascript) phải khớp nguyên từ
+    private static readonly HashSet<string> WholeWordKeywords = ["java"];
+
+    private static bool MatchesKeyword(string text, string keyword)
+    {
+        if (!WholeWordKeywords.Contains(keyword)) return text.Contains(keyword);
+        return System.Text.RegularExpressions.Regex.IsMatch(text,
+            $@"(?<![\p{{L}}\p{{N}}]){System.Text.RegularExpressions.Regex.Escape(keyword)}(?![\p{{L}}\p{{N}}])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
     private readonly IApplicationDbContext _context;
 
     public GetSalaryInsightsHandler(IApplicationDbContext context)
@@ -115,7 +126,7 @@ public class GetSalaryInsightsHandler : IRequestHandler<GetSalaryInsightsQuery, 
             .ToList();
 
         var topSkills = SkillKeywords
-            .Select(k => (k.Skill, Values: samples.Where(s => k.Keywords.Any(kw => s.Text.Contains(kw))).Select(s => s.Salary).OrderBy(x => x).ToList()))
+            .Select(k => (k.Skill, Values: samples.Where(s => k.Keywords.Any(kw => MatchesKeyword(s.Text, kw))).Select(s => s.Salary).OrderBy(x => x).ToList()))
             .Where(x => x.Values.Count > 0)
             .Select(x => new SkillSalaryDto(x.Skill, Percentile(x.Values, 0.5), x.Values.Count))
             .OrderByDescending(x => x.MedianSalaryMillionVnd)

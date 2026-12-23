@@ -12,6 +12,7 @@ public class ChangePasswordValidator : AbstractValidator<ChangePasswordCommand>
         RuleFor(x => x.NewPassword)
             .NotEmpty().WithMessage("Vui lòng nhập mật khẩu mới.")
             .MinimumLength(8).WithMessage("Mật khẩu mới phải có tối thiểu 8 ký tự.")
+            .MaximumLength(50).WithMessage("Mật khẩu mới không được vượt quá 50 ký tự.") // [BUG-AUTH-13] khớp PasswordPolicy
             .Matches(@"[A-Z]").WithMessage("Mật khẩu mới phải có ít nhất 1 chữ cái viết hoa.")
             .Matches(@"[a-z]").WithMessage("Mật khẩu mới phải có ít nhất 1 chữ cái viết thường.")
             .Matches(@"[0-9]").WithMessage("Mật khẩu mới phải có ít nhất 1 chữ số.")

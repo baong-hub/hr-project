@@ -70,6 +70,24 @@ builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+    })
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        // [BUG-AUTH-12] Lỗi model binding ([ApiController]) trả cùng định dạng ApiResponse VALIDATION_FAILED
+        // như lỗi FluentValidation, thay vì ProblemDetails mặc định.
+        options.InvalidModelStateResponseFactory = actionContext =>
+        {
+            var details = actionContext.ModelState
+                .Where(kv => kv.Value is { Errors.Count: > 0 })
+                .SelectMany(kv => kv.Value!.Errors.Select(e => new HR.Application.Common.Models.ApiErrorDetail
+                {
+                    Field = kv.Key,
+                    Message = string.IsNullOrWhiteSpace(e.ErrorMessage) ? "Giá trị không hợp lệ." : e.ErrorMessage
+                }))
+                .ToList();
+            return new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(
+                HR.Application.Common.Models.ApiResponse<object>.Fail("VALIDATION_FAILED", "Dữ liệu không hợp lệ.", details));
+        };
     });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>

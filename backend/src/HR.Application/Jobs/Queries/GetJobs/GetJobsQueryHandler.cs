@@ -35,7 +35,7 @@ public class GetJobsQueryHandler : IRequestHandler<GetJobsQuery, PagedResult<Job
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
 
         var roles = user?.UserRoles.Select(ur => ur.Role.Name).ToList() ?? [];
-        var isSuperAdmin = roles.Contains("Super Admin") || user?.Username == "admin";
+        var isSuperAdmin = _currentUserService.IsAdmin;
         var isEmployer = roles.Contains("Nhà tuyển dụng");
 
         // view=public (trang /jobs, trang chủ): NTD/Admin cũng chỉ thấy bảng tin công khai như ứng viên

@@ -43,6 +43,25 @@ public class JobOffersHandlerTests : IDisposable
         _context.Dispose();
     }
 
+    // OFFER-UT-006 [BUG-OFFER-03]
+    [Fact]
+    public async Task Create_PhuCapAm_NemBadRequest()
+    {
+        _currentUserService.UserId.Returns(100);
+        var handler = new CreateJobOfferCommandHandler(_context, _currentUserService, _emailService, _notificationSender, _zaloZnsService);
+        var request = new CreateJobOfferRequest
+        {
+            ApplicationId = 50, PositionTitle = "Dev", BasicSalary = 20_000_000, Allowance = -5_000_000,
+            SalaryType = OfferSalaryType.GROSS, Currency = "VND",
+            StartDate = DateTime.Now.AddDays(14), ExpiryDate = DateTime.Now.AddDays(7)
+        };
+
+        var act = () => handler.Handle(new CreateJobOfferCommand(request), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<HR.Application.Common.Exceptions.BadRequestException>()).Which.Code.Should().Be("INVALID_ALLOWANCE");
+        (await _context.JobOffers.CountAsync()).Should().Be(0);
+    }
+
     [Fact]
     public async Task CreateJobOffer_ValidRequest_ShouldCreateOfferAndTransitionApplicationToOffer()
     {

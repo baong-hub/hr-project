@@ -210,4 +210,22 @@ public class SubscriptionsTests : IDisposable
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>();
     }
+
+    // SUB-UT-007
+    [Fact]
+    public async Task GetAvailablePlans_HanMucMoiGoi_KhopDanhMucGoi()
+    {
+        var plans = await new GetAvailablePlansQueryHandler().Handle(new GetAvailablePlansQuery(), CancellationToken.None);
+
+        foreach (var p in plans)
+        {
+            var limits = HR.Domain.Rules.SubscriptionPlanCatalog.Get(p.Plan);
+            p.MonthlyPriceVnd.Should().Be(limits.MonthlyPriceVnd);
+            p.MaxJobs.Should().Be(limits.MaxJobs);
+            p.MaxCvViews.Should().Be(limits.MaxCvViews);
+            p.MaxRecruiters.Should().Be(limits.MaxRecruiters);
+            p.AiScreening.Should().Be(limits.AiScreening);
+            p.Highlights.Should().NotBeEmpty();
+        }
+    }
 }

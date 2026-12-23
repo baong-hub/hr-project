@@ -13,7 +13,7 @@ public record ForgotPasswordCommand(string Email) : IRequest<bool>;
 
 public class ForgotPasswordCommandHandler(
     IApplicationDbContext context,
-    IEmailService emailService,
+    IBackgroundEmailQueue emailQueue,
     Microsoft.Extensions.Configuration.IConfiguration configuration) : IRequestHandler<ForgotPasswordCommand, bool>
 {
     public async Task<bool> Handle(ForgotPasswordCommand request, CancellationToken cancellationToken)
@@ -35,7 +35,7 @@ public class ForgotPasswordCommandHandler(
 
         // Sinh token bảo mật ngẫu nhiên
         var resetToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        user.PasswordResetToken = resetToken;
+        user.PasswordResetToken = HR.Application.Common.Security.TokenHasher.Hash(resetToken);
         user.PasswordResetTokenExpiresAt = DateTime.UtcNow.AddHours(1); // Hiệu lực 1 giờ
 
         await context.SaveChangesAsync(cancellationToken);
@@ -58,7 +58,8 @@ public class ForgotPasswordCommandHandler(
                 <p style=""color: #94a3b8; font-size: 12px; margin: 0;"">HR Portal - Nền tảng tuyển dụng & phát triển nhân tài toàn diện.</p>
             </div>";
 
-        await emailService.SendEmailAsync(user.Email, "[HR Portal] Yêu cầu khôi phục mật khẩu", htmlBody, cancellationToken);
+        // [BUG-AUTH-04] Đưa vào hàng đợi, không chờ SMTP → thời gian phản hồi không lộ email tồn tại
+        await emailQueue.QueueEmailAsync(user.Email, "[HR Portal] Yêu cầu khôi phục mật khẩu", htmlBody, cancellationToken);
         return true;
     }
 }

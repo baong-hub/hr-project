@@ -36,7 +36,7 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResultDto>
             .Include(u => u.Candidate)
             .Include(u => u.Employer)
                 .ThenInclude(e => e!.Company)
-            .FirstOrDefaultAsync(u => u.Email == email, cancellationToken);
+            .FirstOrDefaultAsync(u => u.Email == email && u.DeletedAt == null, cancellationToken); // [BUG-AUTH-10]
 
         if (user == null || !_passwordHasher.Verify(request.Password, user.PasswordHash))
         {
@@ -69,8 +69,8 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResultDto>
         var accessToken = _jwtService.GenerateToken(
             userId: user.Id,
             username: user.Email,
-            siteId: 0,
-            allowedSiteIds: Array.Empty<int>(),
+            siteId: user.SiteId,
+            allowedSiteIds: await _context.GetAllowedSiteIdsAsync(user, cancellationToken),
             minRoleLevel: await _context.GetMinRoleLevelAsync(user, cancellationToken),
             roles: roleNames,
             permissions: permissions,

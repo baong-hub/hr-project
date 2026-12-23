@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Exceptions;
+using HR.Application.Common.Helpers;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Models;
 using HR.Application.TechnicalTests.Models;
@@ -15,7 +16,8 @@ namespace HR.Application.TechnicalTests.Queries.GetAssessmentTemplateByJob;
 public record GetAssessmentTemplateByJobQuery(int JobId) : IRequest<ApiResponse<AssessmentTemplateDto?>>;
 
 public class GetAssessmentTemplateByJobQueryHandler(
-    IApplicationDbContext context
+    IApplicationDbContext context,
+    ICurrentUserService currentUserService
 ) : IRequestHandler<GetAssessmentTemplateByJobQuery, ApiResponse<AssessmentTemplateDto?>>
 {
     public async Task<ApiResponse<AssessmentTemplateDto?>> Handle(
@@ -23,7 +25,8 @@ public class GetAssessmentTemplateByJobQueryHandler(
         CancellationToken cancellationToken)
     {
         var job = await context.Jobs.FirstOrDefaultAsync(j => j.Id == request.JobId, cancellationToken);
-        if (job == null)
+        // Đề mẫu chứa đáp án đúng: chỉ NTD của công ty đăng tin hoặc Admin được xem (trả 404 để không lộ tin tồn tại)
+        if (job == null || !await context.IsCompanyRecruiterAsync(currentUserService, job.CompanyId, cancellationToken))
         {
             throw new NotFoundException("JOB_NOT_FOUND", "Tin tuyển dụng không tồn tại.");
         }

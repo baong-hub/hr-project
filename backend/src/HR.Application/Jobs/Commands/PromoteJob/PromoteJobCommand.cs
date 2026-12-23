@@ -93,7 +93,6 @@ public class PromoteJobCommandHandler : IRequestHandler<PromoteJobCommand, Promo
                 break;
 
             case "COMBO_VIP_30_DAYS":
-            default:
                 job.IsFeatured = true;
                 job.FeaturedUntil = (job.FeaturedUntil != null && job.FeaturedUntil > now)
                     ? job.FeaturedUntil.Value.AddDays(30)
@@ -104,6 +103,10 @@ public class PromoteJobCommandHandler : IRequestHandler<PromoteJobCommand, Promo
                     : now.AddDays(30);
                 job.PriorityOrder = Math.Max(job.PriorityOrder, 50);
                 break;
+
+            default:
+                // [BUG-JOB-04] Gói không xác định không được mặc định thành gói đắt nhất
+                throw new BadRequestException("INVALID_PACKAGE_TYPE", "Gói quảng bá không hợp lệ.");
         }
 
         job.UpdatedAt = now;

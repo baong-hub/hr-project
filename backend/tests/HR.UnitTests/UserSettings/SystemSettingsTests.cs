@@ -122,4 +122,115 @@ public class SystemSettingsTests : IDisposable
         (await settings.GetAsync(SystemConfigKeys.SmtpHost)).Should().Be("file-host");
         (await settings.GetAsync(SystemConfigKeys.ZaloAccessToken)).Should().BeNull();
     }
+
+    [Fact]
+    public async Task UpdateSystemConfigs_DanhSachRongHoacNull_TraVeInvalidInputVaKhongXoaCache()
+    {
+        var handler = new UpdateSystemConfigsCommandHandler(_context, _encryptionService, _settingService);
+
+        var empty = await handler.Handle(new UpdateSystemConfigsCommand([]), CancellationToken.None);
+        var nul = await handler.Handle(new UpdateSystemConfigsCommand(null!), CancellationToken.None);
+
+        empty.Success.Should().BeFalse();
+        empty.Error!.Code.Should().Be("INVALID_INPUT");
+        nul.Error!.Code.Should().Be("INVALID_INPUT");
+        _settingService.DidNotReceive().ClearCache();
+    }
+
+    [Fact]
+    public async Task UpdateSystemConfigs_KhoaThuong_TrimVaLuuNguyenVan_KhoaLaBiBoQua()
+    {
+        await AddConfigAsync(SystemConfigKeys.SmtpHost, "old.host");
+        await AddConfigAsync(SystemConfigKeys.SmtpPort, "25");
+        var handler = new UpdateSystemConfigsCommandHandler(_context, _encryptionService, _settingService);
+
+        var result = await handler.Handle(new UpdateSystemConfigsCommand(
+        [
+            new(SystemConfigKeys.SmtpHost, "  smtp.gmail.com  "),
+            new(SystemConfigKeys.SmtpPort, null!),          // null -> chuỗi rỗng
+            new("khoa.khong.khai.bao", "hack")              // không cho tạo khoá tuỳ ý
+        ]), CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        result.Data!.Should().HaveCount(2).And.NotContainKey("khoa.khong.khai.bao");
+        result.Data[SystemConfigKeys.SmtpHost].Should().Be("smtp.gmail.com");
+        result.Data[SystemConfigKeys.SmtpPort].Should().BeEmpty();
+        (await _context.SettingConfigs.CountAsync()).Should().Be(2);
+        _encryptionService.DidNotReceiveWithAnyArgs().Encrypt(default!);
+        _settingService.Received(1).ClearCache();
+    }
+
+    [Fact]
+    public async Task UpdateSystemConfigs_KhoaBiMatKhacSmtp_MaHoaNhungKhongXoaDauCach()
+    {
+        await AddConfigAsync(SystemConfigKeys.GeminiApiKey, "", "AI");
+        var handler = new UpdateSystemConfigsCommandHandler(_context, _encryptionService, _settingService);
+
+        var result = await handler.Handle(new UpdateSystemConfigsCommand([new(SystemConfigKeys.GeminiApiKey, " key with space ")]),
+            CancellationToken.None);
+
+        (await _context.SettingConfigs.SingleAsync()).ConfigValue.Should().Be("ENC_key with space");
+        result.Data![SystemConfigKeys.GeminiApiKey].Should().Be(SystemConfigKeys.MaskedValue);
+    }
+
+    [Fact]
+    public async Task UpdateSystemConfigs_GiuPlaceholderMatKhau_KhongDoiGiaTriVaTraVeMask()
+    {
+        await AddConfigAsync(SystemConfigKeys.SmtpPassword, "ENC_saved");
+        var handler = new UpdateSystemConfigsCommandHandler(_context, _encryptionService, _settingService);
+
+        var result = await handler.Handle(new UpdateSystemConfigsCommand([new(SystemConfigKeys.SmtpPassword, SystemConfigKeys.MaskedValue)]),
+            CancellationToken.None);
+
+        (await _context.SettingConfigs.SingleAsync()).ConfigValue.Should().Be("ENC_saved");
+        result.Data![SystemConfigKeys.SmtpPassword].Should().Be(SystemConfigKeys.MaskedValue);
+        _encryptionService.DidNotReceiveWithAnyArgs().Encrypt(default!);
+    }
+
+    [Fact]
+    public async Task UpdateSystemConfigs_ChiSuaCauHinhToanHeThong_KhongSuaCauHinhTheoChiNhanh()
+    {
+        _context.SettingConfigs.Add(new SettingConfig { ConfigKey = SystemConfigKeys.SmtpHost, ConfigValue = "site.host", SiteId = 3 });
+        await AddConfigAsync(SystemConfigKeys.SmtpHost, "global.host");
+        var handler = new UpdateSystemConfigsCommandHandler(_context, _encryptionService, _settingService);
+
+        var result = await handler.Handle(new UpdateSystemConfigsCommand([new(SystemConfigKeys.SmtpHost, "new.host")]), CancellationToken.None);
+
+        result.Data!.Should().ContainSingle().Which.Value.Should().Be("new.host");
+        (await _context.SettingConfigs.SingleAsync(s => s.SiteId == 3)).ConfigValue.Should().Be("site.host");
+    }
+
+    [Fact]
+    public async Task GetSystemConfigsGrouped_SapXepNhomTheoThuTuCoDinh_NhomTrongThanhKhac()
+    {
+        await AddConfigAsync("zeta.x", "1", "Zeta");
+        await AddConfigAsync("misc.x", "2", "");
+        await AddConfigAsync("pay.x", "3", "Thanh toán");
+        await AddConfigAsync(SystemConfigKeys.SmtpHost, "smtp.gmail.com", "SMTP");
+        await AddConfigAsync("alpha.x", "4", "Alpha");
+        await AddConfigAsync("sys.x", "5", "System");
+        await AddConfigAsync("zalo.x", "6", "Zalo ZNS");
+        await AddConfigAsync(SystemConfigKeys.GeminiModel, "***REDACTED***", "AI");
+        _context.SettingConfigs.Add(new SettingConfig { ConfigKey = "site.only", ConfigValue = "x", Group = "System", SiteId = 2 });
+        await _context.SaveChangesAsync();
+        var handler = new GetSystemConfigsGroupedQueryHandler(_context, Config());
+
+        var groups = await handler.Handle(new GetSystemConfigsGroupedQuery(), CancellationToken.None);
+
+        groups.Select(g => g.GroupName).Should().Equal("System", "SMTP", "AI", "Zalo ZNS", "Thanh toán", "Alpha", "Khác", "Zeta");
+        groups[0].Items.Should().ContainSingle().Which.ConfigKey.Should().Be("sys.x"); // bỏ cấu hình theo chi nhánh
+
+        var host = groups[1].Items.Single();
+        host.ConfigValue.Should().Be("smtp.gmail.com");
+        host.IsSecret.Should().BeFalse();
+        host.HasValue.Should().BeTrue();
+        host.HasFileFallback.Should().BeFalse(); // file cấu hình không có Smtp:Host
+
+        var model = groups[2].Items.Single();
+        model.ConfigValue.Should().BeEmpty(); // placeholder không hiển thị
+        model.HasValue.Should().BeFalse();
+
+        var misc = groups.Single(g => g.GroupName == "Khác").Items.Single();
+        misc.Group.Should().Be("Khác");
+    }
 }

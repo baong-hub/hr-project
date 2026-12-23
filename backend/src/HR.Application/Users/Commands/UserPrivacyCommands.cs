@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using HR.Application.Common.Interfaces;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace HR.Application.Users.Commands;
 
@@ -19,7 +20,10 @@ public record ExportUserDataResultDto(
     List<object> Applications,
     List<object> SavedJobs,
     string ExportedAt,
-    string LegalNotice
+    string LegalNotice,
+    // Quyền truy cập dữ liệu (NĐ 13/2023): xuất đủ mọi dữ liệu liên hệ đang lưu về người dùng
+    string? Phone = null,
+    string? Address = null
 );
 
 public record ExportUserDataQuery(int UserId) : IRequest<ExportUserDataResultDto?>;
@@ -56,6 +60,8 @@ public class ExportUserDataHandler : IRequestHandler<ExportUserDataQuery, Export
             {
                 candidate.Id,
                 candidate.FullName,
+                candidate.BirthDate,
+                Gender = candidate.Gender?.ToString(),
                 candidate.Objective,
                 candidate.ExperienceSummary,
                 candidate.Skills,
@@ -101,7 +107,9 @@ public class ExportUserDataHandler : IRequestHandler<ExportUserDataQuery, Export
             Applications: applications,
             SavedJobs: savedJobs,
             ExportedAt: DateTime.UtcNow.ToString("O"),
-            LegalNotice: "Bản sao lưu dữ liệu cá nhân theo quy định tại Nghị định số 13/2023/NĐ-CP về Bảo vệ dữ liệu cá nhân."
+            LegalNotice: "Bản sao lưu dữ liệu cá nhân theo quy định tại Nghị định số 13/2023/NĐ-CP về Bảo vệ dữ liệu cá nhân.",
+            Phone: user.Phone,
+            Address: user.Address
         );
     }
 }
@@ -111,10 +119,20 @@ public record AnonymizeUserCommand(int UserId) : IRequest<bool>;
 public class AnonymizeUserHandler : IRequestHandler<AnonymizeUserCommand, bool>
 {
     private readonly IApplicationDbContext _context;
+    private readonly IStorageService _storageService;
+    private readonly Microsoft.Extensions.Logging.ILogger<AnonymizeUserHandler> _logger;
+    private readonly ISessionValidationService _sessionValidationService;
 
-    public AnonymizeUserHandler(IApplicationDbContext context)
+    public AnonymizeUserHandler(
+        IApplicationDbContext context,
+        IStorageService storageService,
+        Microsoft.Extensions.Logging.ILogger<AnonymizeUserHandler> logger,
+        ISessionValidationService sessionValidationService)
     {
         _context = context;
+        _storageService = storageService;
+        _logger = logger;
+        _sessionValidationService = sessionValidationService;
     }
 
     public async Task<bool> Handle(AnonymizeUserCommand request, CancellationToken cancellationToken)
@@ -122,11 +140,25 @@ public class AnonymizeUserHandler : IRequestHandler<AnonymizeUserCommand, bool>
         var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == request.UserId, cancellationToken);
         if (user == null) return false;
 
-        // Anonymize personal identifiable information
+        // [BUG-USER-02] Gom các file cá nhân đã upload (avatar user/ứng viên, file CV) trước khi xoá đường dẫn trong DB
+        var filesToDelete = new List<string>();
+        if (!string.IsNullOrWhiteSpace(user.AvatarUrl)) filesToDelete.Add(user.AvatarUrl);
+
+        // Xóa mọi thông tin định danh (NĐ 13/2023). Username / Email vẫn phải duy nhất nên thay bằng giá trị ngẫu nhiên.
+        var suffix = Guid.NewGuid().ToString("N")[..6];
         user.FullName = $"Ẩn danh #{user.Id}";
-        user.Email = $"anonymized_{user.Id}_{Guid.NewGuid().ToString()[..6]}@deleted.local";
+        user.Username = $"deleted_{user.Id}_{suffix}";
+        user.Email = $"anonymized_{user.Id}_{suffix}@deleted.local";
         user.PhoneNumber = string.Empty;
+        user.Phone = null;
+        user.Address = null;
         user.AvatarUrl = null;
+        // Cắt liên kết đăng nhập Google và vô hiệu các link xác thực / đặt lại mật khẩu còn hạn
+        user.GoogleId = null;
+        user.EmailVerificationToken = null;
+        user.EmailVerificationTokenExpiresAt = null;
+        user.PasswordResetToken = null;
+        user.PasswordResetTokenExpiresAt = null;
         user.IsActive = false;
         user.DeletedAt = DateTime.Now;
 
@@ -134,8 +166,19 @@ public class AnonymizeUserHandler : IRequestHandler<AnonymizeUserCommand, bool>
         var candidate = await _context.Candidates.FirstOrDefaultAsync(c => c.Id == user.Id, cancellationToken);
         if (candidate != null)
         {
+            if (!string.IsNullOrWhiteSpace(candidate.AvatarUrl)) filesToDelete.Add(candidate.AvatarUrl);
+            var cvs = await _context.CandidateCvs.Where(cv => cv.CandidateId == candidate.Id).ToListAsync(cancellationToken);
+            foreach (var cv in cvs)
+            {
+                if (!string.IsNullOrWhiteSpace(cv.FileUrl)) filesToDelete.Add(cv.FileUrl);
+                cv.FileUrl = null;
+            }
+
             candidate.FullName = $"Ẩn danh #{user.Id}";
             candidate.AvatarUrl = null;
+            candidate.BirthDate = null;
+            candidate.Gender = null;
+            candidate.VisibilityStatus = HR.Domain.Enums.CandidateVisibilityStatus.PRIVATE;
             candidate.Objective = null;
             candidate.ExperienceSummary = null;
             candidate.Skills = null;
@@ -154,6 +197,28 @@ public class AnonymizeUserHandler : IRequestHandler<AnonymizeUserCommand, bool>
         _context.UserSessions.RemoveRange(sessions);
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        // [BUG-USER-05] Xoá cache phiên để access token còn hạn bị từ chối ngay
+        foreach (var session in sessions)
+        {
+            _sessionValidationService.InvalidateSessionCache(session.SessionId);
+        }
+
+        // Xoá file sau khi DB đã lưu; lỗi xoá file chỉ ghi log, không rollback việc ẩn danh hoá
+        foreach (var fileUrl in filesToDelete.Distinct())
+        {
+            // Chỉ xoá file nội bộ do hệ thống lưu (vd. ảnh Google là URL ngoài thì bỏ qua)
+            if (!fileUrl.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                await _storageService.DeleteFileAsync(fileUrl, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Không xoá được file {FileUrl} khi ẩn danh hoá user {UserId}", fileUrl, user.Id);
+            }
+        }
+
         return true;
     }
 }

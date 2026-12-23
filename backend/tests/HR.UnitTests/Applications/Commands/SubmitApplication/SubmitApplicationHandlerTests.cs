@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -38,6 +39,79 @@ public class SubmitApplicationHandlerTests : IDisposable
     {
         _context.Database.EnsureDeleted();
         _context.Dispose();
+    }
+
+    /// <summary>
+    /// Mô phỏng 2 request nộp đồng thời: lúc lưu, một request khác vừa chèn đơn trùng (cùng ứng viên + tin)
+    /// và DB báo vi phạm unique uq_applications_candidate_job bằng DbUpdateException.
+    /// </summary>
+    private sealed class RaceDbContext(DbContextOptions<ApplicationDbContext> options, bool insertCompetitor) : ApplicationDbContext(options)
+    {
+        private readonly DbContextOptions<ApplicationDbContext> _options = options;
+        public int Failures { get; private set; }
+
+        public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            var pending = ChangeTracker.Entries<HR.Domain.Entities.Application>()
+                .FirstOrDefault(e => e.State == EntityState.Added);
+            if (pending != null && Failures == 0)
+            {
+                Failures++;
+                if (insertCompetitor)
+                {
+                    using var other = new ApplicationDbContext(_options);
+                    other.Applications.Add(new HR.Domain.Entities.Application
+                    {
+                        Id = 900, JobId = pending.Entity.JobId, CandidateId = pending.Entity.CandidateId,
+                        CandidateCvId = pending.Entity.CandidateCvId, Status = ApplicationStatus.APPLIED
+                    });
+                    await other.SaveChangesAsync(cancellationToken);
+                }
+                throw new DbUpdateException("Duplicate entry for key 'uq_applications_candidate_job'");
+            }
+            return await base.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private static async Task<(RaceDbContext Ctx, SubmitApplicationHandler Handler)> SeedRaceAsync(bool insertCompetitor)
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        using (var seed = new ApplicationDbContext(options))
+        {
+            seed.Candidates.Add(new Candidate { Id = 1, UserId = 1, VisibilityStatus = CandidateVisibilityStatus.PUBLIC });
+            seed.Jobs.Add(new Job { Id = 1, CompanyId = 1, EmployerId = 1, Title = "Dev", Status = JobStatus.PUBLISHED, ExpiredAt = DateTime.Today.AddDays(10), Description = "d", Requirements = "r" });
+            seed.CandidateCvs.Add(new CandidateCv { Id = 1, CandidateId = 1, CvTitle = "CV", FileUrl = "/uploads/cvs/a.pdf" });
+            await seed.SaveChangesAsync();
+        }
+        var ctx = new RaceDbContext(options, insertCompetitor);
+        var currentUser = Substitute.For<ICurrentUserService>();
+        currentUser.UserId.Returns(1);
+        return (ctx, new SubmitApplicationHandler(ctx, currentUser, Substitute.For<IMediator>()));
+    }
+
+    // APP-UT-009 [BUG-APP-01]
+    [Fact]
+    public async Task Submit_LuuBiTrungKhoaDuyNhat_NemConflictApplicationAlreadySubmitted()
+    {
+        var (ctx, handler) = await SeedRaceAsync(insertCompetitor: true);
+        using var _ = ctx;
+
+        var act = () => handler.Handle(new SubmitApplicationCommand(JobId: 1, CandidateCvId: 1, CoverLetter: null), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<ConflictException>()).Which.Code.Should().Be("APPLICATION_ALREADY_SUBMITTED");
+        (await ctx.Applications.CountAsync(a => a.JobId == 1 && a.CandidateId == 1)).Should().Be(1, "chỉ còn đơn của request thắng");
+    }
+
+    [Fact]
+    public async Task Submit_LoiLuuKhongPhaiDoTrung_NemLaiLoiGoc()
+    {
+        var (ctx, handler) = await SeedRaceAsync(insertCompetitor: false);
+        using var _ = ctx;
+
+        var act = () => handler.Handle(new SubmitApplicationCommand(JobId: 1, CandidateCvId: 1, CoverLetter: null), CancellationToken.None);
+
+        await act.Should().ThrowAsync<DbUpdateException>();
     }
 
     [Fact]

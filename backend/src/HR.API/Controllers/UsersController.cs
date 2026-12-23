@@ -61,13 +61,19 @@ public class UsersController(IMediator mediator) : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { message = "Khôi phục mật khẩu thành công." }));
     }
 
+    private const long MaxAvatarBytes = 5 * 1024 * 1024;
+
     [HttpPost("{id:int}/avatar")]
-    [RequestSizeLimit(5 * 1024 * 1024)]
+    [RequestSizeLimit(MaxAvatarBytes + 64 * 1024)] // + phần đầu multipart
     [RequirePermission("user:update")]
     public async Task<IActionResult> UploadAvatar(int id, IFormFile file)
     {
         if (file is null || file.Length == 0)
             return BadRequest(ApiResponse<object>.Fail("INVALID_FILE", "File không hợp lệ."));
+
+        // [BUG-USER-12] Không chỉ dựa vào [RequestSizeLimit] (Kestrel): sau IIS / proxy / TestServer giới hạn đó có thể không áp dụng
+        if (file.Length > MaxAvatarBytes)
+            return StatusCode(StatusCodes.Status413PayloadTooLarge, ApiResponse<object>.Fail("FILE_TOO_LARGE", "Ảnh đại diện không được vượt quá 5 MB."));
 
         using var stream = file.OpenReadStream();
         var url = await mediator.Send(new UploadUserAvatarCommand(id, stream, file.FileName));

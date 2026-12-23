@@ -37,8 +37,9 @@ public class GetCurrentSubscriptionQueryHandler(
         }
 
         var companyId = employer.CompanyId.Value;
+        // [BUG-SUB-02] Không Include(Company): query filter DeletedAt của Company sẽ ẩn gói của công ty đã xoá mềm
+        // và mỗi lần gọi lại tạo thêm 1 gói FREE
         var sub = await context.CompanySubscriptions
-            .Include(s => s.Company)
             .FirstOrDefaultAsync(s => s.CompanyId == companyId && s.DeletedAt == null, cancellationToken);
 
         if (sub == null)

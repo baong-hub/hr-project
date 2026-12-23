@@ -147,4 +147,109 @@ public class ToggleSaveJobHandlerTests : IDisposable
         var dbSaved = await _context.SavedJobs.FirstOrDefaultAsync(s => s.CandidateId == userId && s.JobId == 1);
         dbSaved.Should().BeNull();
     }
+
+    // ===================================================================== bổ sung
+
+    private static Job NewJob(int id, JobStatus status = JobStatus.PUBLISHED, DateTime? deletedAt = null) => new()
+    {
+        Id = id,
+        CompanyId = 1,
+        EmployerId = 1,
+        Title = $"Job {id}",
+        Description = "A valid test description for a job listing.",
+        Requirements = "A valid requirement list.",
+        City = "Hà Nội",
+        Status = status,
+        ExpiredAt = DateTime.Today.AddDays(10),
+        DeletedAt = deletedAt,
+    };
+
+    private void SeedCandidate(int id)
+    {
+        _context.Candidates.Add(new Candidate { Id = id, FullName = $"Candidate {id}" });
+        _context.SaveChanges();
+    }
+
+    // SAVE-UT-004
+    [Fact]
+    public async Task Handle_TinKhongTonTai_NemNotFound()
+    {
+        SeedCandidate(100);
+        _currentUserService.UserId.Returns(100);
+
+        var act = () => _handler.Handle(new ToggleSaveJobCommand(99999), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<NotFoundException>()).Which.Code.Should().Be("JOB_NOT_FOUND");
+        (await _context.SavedJobs.CountAsync()).Should().Be(0);
+    }
+
+    // SAVE-UT-005
+    [Fact]
+    public async Task Handle_TinDaXoaMem_NemNotFound()
+    {
+        SeedCandidate(100);
+        _currentUserService.UserId.Returns(100);
+        _context.Jobs.Add(NewJob(1, deletedAt: DateTime.Now));
+        await _context.SaveChangesAsync();
+
+        var act = () => _handler.Handle(new ToggleSaveJobCommand(1), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<NotFoundException>()).Which.Code.Should().Be("JOB_NOT_FOUND");
+        (await _context.SavedJobs.CountAsync()).Should().Be(0);
+    }
+
+    // SAVE-UT-006
+    [Fact]
+    public async Task Handle_LuuHaiLan_TroVeChuaLuu()
+    {
+        SeedCandidate(100);
+        _currentUserService.UserId.Returns(100);
+        _context.Jobs.Add(NewJob(1));
+        await _context.SaveChangesAsync();
+
+        var first = await _handler.Handle(new ToggleSaveJobCommand(1), CancellationToken.None);
+        var second = await _handler.Handle(new ToggleSaveJobCommand(1), CancellationToken.None);
+
+        first.IsSaved.Should().BeTrue();
+        second.IsSaved.Should().BeFalse();
+        (await _context.SavedJobs.CountAsync()).Should().Be(0);
+    }
+
+    // SAVE-UT-007
+    [Fact]
+    public async Task Handle_BoLuu_KhongAnhHuongUngVienKhac()
+    {
+        SeedCandidate(100);
+        SeedCandidate(200);
+        _context.Jobs.Add(NewJob(1));
+        _context.SavedJobs.AddRange(
+            new SavedJob { CandidateId = 100, JobId = 1, SavedAt = DateTime.Now },
+            new SavedJob { CandidateId = 200, JobId = 1, SavedAt = DateTime.Now });
+        await _context.SaveChangesAsync();
+        _currentUserService.UserId.Returns(100);
+
+        var result = await _handler.Handle(new ToggleSaveJobCommand(1), CancellationToken.None);
+
+        result.IsSaved.Should().BeFalse();
+        var remaining = await _context.SavedJobs.ToListAsync();
+        remaining.Should().ContainSingle().Which.CandidateId.Should().Be(200);
+    }
+
+    // SAVE-UT-008
+    [Theory]
+    [InlineData(JobStatus.EXPIRED)]
+    [InlineData(JobStatus.CLOSED)]
+    [InlineData(JobStatus.PAUSED)]
+    public async Task Handle_LuuTinHetHanHoacDaDong_VanLuuDuoc(JobStatus status)
+    {
+        SeedCandidate(100);
+        _currentUserService.UserId.Returns(100);
+        _context.Jobs.Add(NewJob(1, status));
+        await _context.SaveChangesAsync();
+
+        var result = await _handler.Handle(new ToggleSaveJobCommand(1), CancellationToken.None);
+
+        result.IsSaved.Should().BeTrue();
+        (await _context.SavedJobs.CountAsync(s => s.CandidateId == 100 && s.JobId == 1)).Should().Be(1);
+    }
 }

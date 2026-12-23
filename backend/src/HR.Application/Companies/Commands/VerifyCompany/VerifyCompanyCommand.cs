@@ -44,6 +44,8 @@ public class VerifyCompanyCommandHandler(
                 company.TaxCode = request.TaxCode.Trim();
             }
             company.VerificationStatus = CompanyVerificationStatus.PENDING_VERIFICATION;
+            // [BUG-COMP-01] Đang chờ duyệt lại (MST mới) thì không còn hiển thị "Đã xác minh"
+            company.IsVerified = false;
         }
         else if (act == "VERIFY" || act == "APPROVE")
         {
@@ -54,6 +56,11 @@ public class VerifyCompanyCommandHandler(
         {
             company.VerificationStatus = CompanyVerificationStatus.REJECTED;
             company.IsVerified = false;
+        }
+        else
+        {
+            // [BUG-COMP-02] Thao tác không xác định không được lưu như thành công
+            throw new BadRequestException("COMPANY_VERIFY_INVALID_ACTION", "Thao tác xác minh không hợp lệ.");
         }
 
         await context.SaveChangesAsync(cancellationToken);

@@ -19,12 +19,12 @@ public class DepartmentsController(ApplicationDbContext context) : ControllerBas
     {
         var items = await context.Departments
             .Where(d => d.DeletedAt == null)
-            .Include(d => d.Manager)
             .Include(d => d.Children.Where(c => c.DeletedAt == null))
             .OrderBy(d => d.SortOrder)
             .ToListAsync();
 
-        var dtos = items.Select(d => MapToDto(d)).ToList();
+        var managers = await LoadManagerNamesAsync(items.Concat(items.SelectMany(d => d.Children)));
+        var dtos = items.Select(d => MapToDto(d, managers)).ToList();
         return Ok(ApiResponse<object>.Ok(dtos));
     }
 
@@ -34,12 +34,12 @@ public class DepartmentsController(ApplicationDbContext context) : ControllerBas
     {
         var all = await context.Departments
             .Where(d => d.DeletedAt == null)
-            .Include(d => d.Manager)
             .OrderBy(d => d.SortOrder)
             .ToListAsync();
 
         var roots = all.Where(d => d.ParentId == null).ToList();
-        var tree = roots.Select(r => BuildTree(r, all)).ToList();
+        var managers = await LoadManagerNamesAsync(all);
+        var tree = roots.Select(r => BuildTree(r, all, managers)).ToList();
         return Ok(ApiResponse<object>.Ok(tree));
     }
 
@@ -48,14 +48,14 @@ public class DepartmentsController(ApplicationDbContext context) : ControllerBas
     public async Task<IActionResult> GetById(int id)
     {
         var item = await context.Departments
-            .Include(d => d.Manager)
             .Include(d => d.Children.Where(c => c.DeletedAt == null))
             .FirstOrDefaultAsync(d => d.Id == id && d.DeletedAt == null);
 
         if (item == null)
             return NotFound(ApiResponse<object>.Fail("NOT_FOUND", "Không tìm thấy phòng ban"));
 
-        return Ok(ApiResponse<object>.Ok(MapToDto(item)));
+        var managers = await LoadManagerNamesAsync(new[] { item }.Concat(item.Children));
+        return Ok(ApiResponse<object>.Ok(MapToDto(item, managers)));
     }
 
     [HttpPost]
@@ -70,11 +70,11 @@ public class DepartmentsController(ApplicationDbContext context) : ControllerBas
             ParentId = dto.ParentId,
             ManagerUserId = dto.ManagerUserId,
             SortOrder = dto.SortOrder,
-            IsActive = true
+            IsActive = dto.IsActive // [BUG-RBAC-01]
         };
         context.Departments.Add(entity);
         await context.SaveChangesAsync();
-        return Ok(ApiResponse<object>.Ok(MapToDto(entity)));
+        return Ok(ApiResponse<object>.Ok(MapToDto(entity, await LoadManagerNamesAsync(new[] { entity }))));
     }
 
     [HttpPut("{id}")]
@@ -93,7 +93,7 @@ public class DepartmentsController(ApplicationDbContext context) : ControllerBas
         entity.SortOrder = dto.SortOrder;
         entity.IsActive = dto.IsActive;
         await context.SaveChangesAsync();
-        return Ok(ApiResponse<object>.Ok(MapToDto(entity)));
+        return Ok(ApiResponse<object>.Ok(MapToDto(entity, await LoadManagerNamesAsync(new[] { entity }))));
     }
 
     [HttpDelete("{id}")]
@@ -115,7 +115,23 @@ public class DepartmentsController(ApplicationDbContext context) : ControllerBas
         return Ok(ApiResponse<object>.Ok(true));
     }
 
-    private static object MapToDto(Department d) => new
+    /// <summary>
+    /// Tên trưởng phòng theo ManagerUserId, một truy vấn cho cả cây / phòng ban con / bản ghi vừa tạo
+    /// (không cần Include lồng nhiều cấp). [BUG-RBAC-10] FK manager_user_id đã cấu hình trong DepartmentConfiguration.
+    /// </summary>
+    private async Task<Dictionary<int, string?>> LoadManagerNamesAsync(IEnumerable<Department> departments)
+    {
+        var ids = departments.Where(d => d.ManagerUserId.HasValue).Select(d => d.ManagerUserId!.Value).Distinct().ToList();
+        if (ids.Count == 0) return new Dictionary<int, string?>();
+        return await context.Users.AsNoTracking()
+            .Where(u => ids.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName ?? u.Username);
+    }
+
+    private static string? ManagerName(Department d, Dictionary<int, string?> managers) =>
+        d.ManagerUserId.HasValue && managers.TryGetValue(d.ManagerUserId.Value, out var name) ? name : null;
+
+    private static object MapToDto(Department d, Dictionary<int, string?> managers) => new
     {
         d.Id,
         d.Code,
@@ -123,15 +139,15 @@ public class DepartmentsController(ApplicationDbContext context) : ControllerBas
         d.Description,
         d.ParentId,
         d.ManagerUserId,
-        ManagerName = d.Manager?.FullName,
+        ManagerName = ManagerName(d, managers),
         d.SortOrder,
         d.IsActive,
         d.CreatedAt,
         d.UpdatedAt,
-        Children = d.Children?.Where(c => c.DeletedAt == null).Select(c => MapToDto(c)).ToList()
+        Children = d.Children?.Where(c => c.DeletedAt == null).Select(c => MapToDto(c, managers)).ToList()
     };
 
-    private static object BuildTree(Department node, List<Department> all) => new
+    private static object BuildTree(Department node, List<Department> all, Dictionary<int, string?> managers) => new
     {
         node.Id,
         node.Code,
@@ -139,12 +155,12 @@ public class DepartmentsController(ApplicationDbContext context) : ControllerBas
         node.Description,
         node.ParentId,
         node.ManagerUserId,
-        ManagerName = node.Manager?.FullName,
+        ManagerName = ManagerName(node, managers),
         node.SortOrder,
         node.IsActive,
         Children = all.Where(d => d.ParentId == node.Id)
             .OrderBy(d => d.SortOrder)
-            .Select(c => BuildTree(c, all))
+            .Select(c => BuildTree(c, all, managers))
             .ToList()
     };
 }

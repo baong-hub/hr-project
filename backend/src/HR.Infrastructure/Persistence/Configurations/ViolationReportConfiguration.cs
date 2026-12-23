@@ -34,7 +34,7 @@ public class ViolationReportConfiguration : IEntityTypeConfiguration<ViolationRe
 
         builder.Property(x => x.Reason)
             .HasColumnName("reason")
-            .HasMaxLength(50)
+            .HasMaxLength(255)
             .IsRequired();
 
         builder.Property(x => x.Description)
@@ -50,7 +50,7 @@ public class ViolationReportConfiguration : IEntityTypeConfiguration<ViolationRe
 
         builder.Property(x => x.Resolution)
             .HasColumnName("resolution")
-            .HasMaxLength(50);
+            .HasMaxLength(1000);
 
         builder.Property(x => x.ResolvedById)
             .HasColumnName("resolved_by");

@@ -66,6 +66,16 @@ public class RespondJobOfferCommandHandler(
         switch (action)
         {
             case "ACCEPT":
+                if (offer.Application.Status == ApplicationStatus.HIRED || offer.Application.Status == ApplicationStatus.REJECTED)
+                {
+                    throw new BadRequestException("APPLICATION_STATUS_FINAL", "Trạng thái đơn nộp đã hoàn thành, không thể chấp nhận thư mời.");
+                }
+                if (offer.Application.Status != ApplicationStatus.OFFER)
+                {
+                    throw new BadRequestException("APPLICATION_INVALID_STATUS_TRANSITION",
+                        $"Chỉ có thể chấp nhận thư mời khi đơn ở trạng thái OFFER (hiện tại: {offer.Application.Status}).");
+                }
+
                 offer.Status = JobOfferStatus.ACCEPTED;
                 offer.CandidateResponseNote = command.Request.Note?.Trim();
                 offer.Application.Status = ApplicationStatus.HIRED;
@@ -125,6 +135,11 @@ public class RespondJobOfferCommandHandler(
                 break;
 
             case "NEGOTIATE":
+                // [BUG-OFFER-03] Mức lương mong muốn nếu có phải > 0 (null vẫn hợp lệ)
+                if (command.Request.DesiredSalary.HasValue && command.Request.DesiredSalary.Value <= 0)
+                {
+                    throw new BadRequestException("INVALID_DESIRED_SALARY", "Mức lương mong muốn phải lớn hơn 0.");
+                }
                 offer.Status = JobOfferStatus.NEGOTIATING;
                 offer.CandidateDesiredSalary = command.Request.DesiredSalary;
                 offer.CandidateResponseNote = command.Request.Note?.Trim();
@@ -159,6 +174,16 @@ public class RespondJobOfferCommandHandler(
                 break;
 
             case "DECLINE":
+                if (offer.Application.Status == ApplicationStatus.HIRED || offer.Application.Status == ApplicationStatus.REJECTED)
+                {
+                    throw new BadRequestException("APPLICATION_STATUS_FINAL", "Trạng thái đơn nộp đã hoàn thành, không thể từ chối thư mời.");
+                }
+                if (!HR.Domain.Rules.ApplicationStatusRules.CanTransition(offer.Application.Status, ApplicationStatus.REJECTED))
+                {
+                    throw new BadRequestException("APPLICATION_INVALID_STATUS_TRANSITION",
+                        $"Không thể chuyển hồ sơ từ {offer.Application.Status} sang REJECTED.");
+                }
+
                 offer.Status = JobOfferStatus.DECLINED;
                 offer.DeclineReason = command.Request.DeclineReason?.Trim();
                 offer.CandidateResponseNote = command.Request.Note?.Trim();

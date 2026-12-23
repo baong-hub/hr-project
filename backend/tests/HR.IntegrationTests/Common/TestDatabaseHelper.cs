@@ -19,6 +19,8 @@ public static class TestRoles
     public const string SuperAdmin = "Super Admin";   // Level 0
     public const string Employer = "Nhà tuyển dụng";  // Level 2
     public const string Candidate = "Ứng viên";       // Level 5
+    /// <summary>Vai trò cấp 2 do test tự tạo (không có trong DataSeeder) để kiểm tra phân cấp: có quyền quản lý user nhưng thấp hơn Super Admin.</summary>
+    public const string BranchAdmin = "Quản trị chi nhánh"; // Level 2
 }
 
 public static class TestDatabaseHelper
@@ -178,6 +180,35 @@ public static class TestDatabaseHelper
         return employer;
     }
 
+
+    /// <summary>
+    /// Tạo (nếu chưa có) một vai trò với cấp và danh sách mã quyền cho trước (DataScope ALL). Vai trò là dữ liệu tham chiếu,
+    /// không bị <see cref="ResetDatabaseAsync"/> xoá, nên chỉ tạo một lần và dùng lại giữa các test.
+    /// </summary>
+    public static async Task EnsureRoleWithPermissionsAsync(ApplicationDbContext db, string name, int level, params string[] permissionCodes)
+    {
+        var role = await db.Roles.FirstOrDefaultAsync(r => r.Name == name);
+        if (role == null)
+        {
+            var roleLevel = await db.RoleLevels.FirstAsync(l => l.Level == level);
+            role = new Role { Name = name, Level = level, RoleLevelId = roleLevel.Id, IsActive = true };
+            db.Roles.Add(role);
+            await db.SaveChangesAsync();
+        }
+
+        var codes = permissionCodes.ToList(); // List, không phải mảng: tránh overload ReadOnlySpan.Contains mà EF không dịch được
+        var permissionIds = await db.Permissions.Where(p => codes.Contains(p.Code)).Select(p => p.Id).ToListAsync();
+        var existing = await db.RolePermissions.Where(rp => rp.RoleId == role.Id).Select(rp => rp.PermissionId).ToListAsync();
+        foreach (var id in permissionIds.Except(existing))
+        {
+            db.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionId = id, DataScope = DataScope.ALL });
+        }
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Vai trò "Quản trị chi nhánh" (cấp 2) có user:view/create/update/delete.</summary>
+    public static Task EnsureBranchAdminRoleAsync(ApplicationDbContext db) =>
+        EnsureRoleWithPermissionsAsync(db, TestRoles.BranchAdmin, 2, "user:view", "user:create", "user:update", "user:delete");
     public static Job NewJob(int id, int companyId, int employerId, string title,
         JobStatus status = JobStatus.PUBLISHED, DateTime? expiredAt = null)
     {

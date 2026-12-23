@@ -137,7 +137,8 @@ public class SubmitTestCommandHandlerTests : IDisposable
             ApplicationId = 20,
             Status = TechnicalTestStatus.IN_PROGRESS,
             QuestionsData = questionsJson,
-            PassingScore = 50
+            PassingScore = 50,
+            StartTime = DateTime.Now.AddMinutes(-5) // đã bắt đầu làm bài, còn trong giờ
         };
         _context.TechnicalTests.Add(test);
         await _context.SaveChangesAsync();

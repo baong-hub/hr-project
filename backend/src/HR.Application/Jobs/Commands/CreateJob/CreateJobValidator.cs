@@ -21,8 +21,12 @@ public class CreateJobValidator : AbstractValidator<CreateJobCommand>
             .NotEmpty().WithMessage("Thành phố không được để trống.")
             .MaximumLength(50).WithMessage("Thành phố không quá 50 ký tự.");
 
+        // [BUG-JOB-03] Tách rule: >= 0 áp dụng cả khi không có SalaryTo (trước đây .When áp cho cả chuỗi)
         RuleFor(x => x.SalaryFrom)
             .GreaterThanOrEqualTo(0).WithMessage("Lương tối thiểu phải >= 0.")
+            .When(x => x.SalaryFrom.HasValue);
+
+        RuleFor(x => x.SalaryFrom)
             .LessThanOrEqualTo(x => x.SalaryTo)
             .When(x => x.SalaryFrom.HasValue && x.SalaryTo.HasValue)
             .WithMessage("Lương tối thiểu không được lớn hơn lương tối đa.");

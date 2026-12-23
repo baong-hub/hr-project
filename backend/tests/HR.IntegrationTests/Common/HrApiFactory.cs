@@ -3,6 +3,8 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using HR.Application.Common.Helpers;
+using HR.Application.Common.Interfaces;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using HR.Infrastructure.Persistence;
 using HR.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication;
@@ -69,6 +71,10 @@ public class HrApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             // The background worker mutates jobs/users on a timer; keep test data deterministic.
             var worker = services.Where(d => d.ImplementationType == typeof(HRBackgroundWorkerService)).ToList();
             foreach (var descriptor in worker) services.Remove(descriptor);
+
+            // Không gọi Google thật: token giả theo quy ước của FakeGoogleTokenValidator
+            services.RemoveAll<IGoogleTokenValidator>();
+            services.AddScoped<IGoogleTokenValidator, FakeGoogleTokenValidator>();
 
             services.AddAuthentication(options =>
                 {

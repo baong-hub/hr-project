@@ -84,7 +84,23 @@ public class SubmitApplicationHandler(
         };
 
         context.Applications.Add(application);
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // [BUG-APP-01] 2 request nộp đồng thời cùng qua bước AnyAsync; request sau vi phạm unique
+            // (candidate_id, job_id). Gỡ entity khỏi change tracker rồi kiểm tra lại để trả 409 đúng nghiệp vụ.
+            context.Applications.Remove(application);
+            var duplicated = await context.Applications.AnyAsync(
+                a => a.JobId == request.JobId && a.CandidateId == candidate.Id, cancellationToken);
+            if (duplicated)
+            {
+                throw new ConflictException("APPLICATION_ALREADY_SUBMITTED", "Bạn đã nộp đơn ứng tuyển cho công việc này.");
+            }
+            throw;
+        }
 
         // [ONLINE ASSESSMENT]: Nếu Job có đề thi và cấu hình AutoInviteOnApply -> Tự động mời làm bài test ngay
         try

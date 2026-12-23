@@ -29,9 +29,9 @@ public class UpdateJobCommandHandler(IApplicationDbContext context, ICurrentUser
             throw new ForbiddenException("JOB_FORBIDDEN_MODIFICATION", "Bạn không có quyền sửa tin tuyển dụng này.");
         }
 
-        // Đổi nội dung tin đã duyệt -> phải duyệt lại (chống đăng nội dung sạch rồi sửa thành tin lừa đảo)
+        // Đổi nội dung tin đã duyệt (PUBLISHED hoặc PAUSED) -> phải duyệt lại (chống lách kiểm duyệt qua PAUSED)
         var contentChanged = job.Title != request.Title || job.Description != request.Description || job.Requirements != request.Requirements;
-        if (!isAdmin && contentChanged && job.Status == HR.Domain.Enums.JobStatus.PUBLISHED)
+        if (!isAdmin && contentChanged && (job.Status == HR.Domain.Enums.JobStatus.PUBLISHED || job.Status == HR.Domain.Enums.JobStatus.PAUSED))
         {
             job.Status = HR.Domain.Enums.JobStatus.PENDING_REVIEW;
             job.ModerationStatus = "PENDING_REVIEW";

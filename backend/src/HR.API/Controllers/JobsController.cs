@@ -24,7 +24,9 @@ public class JobsController(IMediator mediator) : ControllerBase
 {
     [HttpGet]
     [AllowAnonymous]
-    [ResponseCache(Duration = 30, VaryByQueryKeys = new[] { "*" }, VaryByHeader = "Authorization")] // nội dung khác nhau giữa khách và người đã đăng nhập
+    // [BUG-JOB-07] Chỉ cho trình duyệt cache (private): ResponseCaching phía server giữ nguyên phản hồi 30 giây theo URL,
+    // bỏ qua JobCacheInvalidationBehavior nên tin vừa duyệt / ẩn không cập nhật ngay trên bảng tin công khai.
+    [ResponseCache(Duration = 30, Location = ResponseCacheLocation.Client, VaryByHeader = "Authorization")]
     public async Task<IActionResult> GetAll([FromQuery] GetJobsQuery query)
     {
         var result = await mediator.Send(query);
@@ -33,8 +35,8 @@ public class JobsController(IMediator mediator) : ControllerBase
 
     [HttpGet("facets")]
     [AllowAnonymous]
-    // VaryByQueryKeys bắt buộc: thiếu nó ResponseCaching trả cùng một facet cho mọi bộ lọc trong 30 giây
-    [ResponseCache(Duration = 30, VaryByQueryKeys = new[] { "*" }, VaryByHeader = "Authorization")]
+    // [BUG-JOB-07] Cache phía trình duyệt (private), không cache phía server: số đếm facet phải cập nhật ngay khi tin đổi trạng thái
+    [ResponseCache(Duration = 30, Location = ResponseCacheLocation.Client, VaryByHeader = "Authorization")]
     public async Task<IActionResult> GetFacets([FromQuery] HR.Application.Jobs.Queries.GetJobFacets.GetJobFacetsQuery query)
     {
         var result = await mediator.Send(query);

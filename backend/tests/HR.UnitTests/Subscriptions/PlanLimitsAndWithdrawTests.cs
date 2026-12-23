@@ -205,4 +205,87 @@ public class PlanLimitsAndWithdrawTests : IDisposable
 
         await act.Should().ThrowAsync<NotFoundException>();
     }
+
+    private void AddSubscription(SubscriptionPlan plan, DateTime endDate) =>
+        _context.CompanySubscriptions.Add(new CompanySubscription
+        {
+            CompanyId = CompanyId, PlanName = plan, StartDate = DateTime.Today.AddMonths(-1), EndDate = endDate
+        });
+
+    // SUB-UT-072
+    [Fact]
+    public async Task GetEffectivePlan_NhieuGoiConHan_LayGoiHetHanMuonNhat()
+    {
+        AddSubscription(SubscriptionPlan.PRO, DateTime.Today.AddMonths(1));
+        AddSubscription(SubscriptionPlan.BUSINESS, DateTime.Today.AddYears(1));
+        await _context.SaveChangesAsync();
+
+        (await _context.GetEffectivePlanAsync(CompanyId, CancellationToken.None)).Plan.Should().Be(SubscriptionPlan.BUSINESS);
+    }
+
+    // SUB-UT-073
+    [Fact]
+    public async Task GetEffectivePlan_HetHanDungHomNay_VanConHieuLuc()
+    {
+        AddSubscription(SubscriptionPlan.PRO, DateTime.Today);
+        await _context.SaveChangesAsync();
+
+        (await _context.GetEffectivePlanAsync(CompanyId, CancellationToken.None)).Plan.Should().Be(SubscriptionPlan.PRO);
+    }
+
+    // SUB-UT-074
+    [Fact]
+    public async Task CountOpenJobs_TinDaXoaMemHoacCongTyKhac_KhongTinh()
+    {
+        AddJob(1, JobStatus.PUBLISHED);
+        AddJob(2, JobStatus.PUBLISHED).DeletedAt = DateTime.Now;
+        AddJob(3, JobStatus.PUBLISHED).CompanyId = 2;
+        await _context.SaveChangesAsync();
+
+        (await _context.CountOpenJobsAsync(CompanyId, CancellationToken.None)).Should().Be(1);
+    }
+
+    // SUB-UT-075
+    [Fact]
+    public async Task CountCvUnlocksThisMonth_ChiDemTuNgayDauThang()
+    {
+        var monthStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        _context.CandidateContactUnlocks.AddRange(
+            new CandidateContactUnlock { CompanyId = CompanyId, CandidateId = 501, UnlockedAt = monthStart.AddMinutes(-1) },
+            new CandidateContactUnlock { CompanyId = CompanyId, CandidateId = 502, UnlockedAt = monthStart });
+        await _context.SaveChangesAsync();
+
+        (await _context.CountCvUnlocksThisMonthAsync(CompanyId, CancellationToken.None)).Should().Be(1);
+    }
+
+    // SUB-UT-076
+    [Fact]
+    public async Task EnsureAiScreening_GoiProConHan_KhongNemLoi()
+    {
+        AddSubscription(SubscriptionPlan.PRO, DateTime.Today.AddDays(10));
+        await _context.SaveChangesAsync();
+
+        var act = () => _context.EnsureAiScreeningAsync(CompanyId, CancellationToken.None);
+
+        await act.Should().NotThrowAsync();
+    }
+
+    // SUB-UT-077
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetCurrentEmployerCompanyId_EmployerDaXoaHoacKhongPhaiNtd_TraNull(bool employerDeleted)
+    {
+        if (employerDeleted)
+        {
+            (await _context.Employers.SingleAsync(e => e.UserId == EmployerUserId)).DeletedAt = DateTime.Now;
+            await _context.SaveChangesAsync();
+        }
+        else
+        {
+            _currentUser.UserId.Returns(999); // user không có hồ sơ Employer
+        }
+
+        (await _context.GetCurrentEmployerCompanyIdAsync(_currentUser, CancellationToken.None)).Should().BeNull();
+    }
 }

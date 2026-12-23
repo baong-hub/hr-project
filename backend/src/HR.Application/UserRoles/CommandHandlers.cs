@@ -20,10 +20,20 @@ public class CreateRoleCommandHandler(IApplicationDbContext context, ICurrentUse
         if (request.Level < currentUserService.MinRoleLevel)
             throw new ForbiddenException("ROLE_LEVEL_INVALID", $"Bạn không thể tạo vai trò có cấp ({request.Level}) cao hơn cấp của bạn ({currentUserService.MinRoleLevel}).");
 
+        // [BUG-RBAC-09] roles.role_level_id bắt buộc (FK role_levels): chọn nhóm cấp gần nhất không vượt cấp yêu cầu
+        var roleLevelId = await context.RoleLevels
+            .Where(l => l.Level <= request.Level)
+            .OrderByDescending(l => l.Level)
+            .Select(l => (int?)l.Id)
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? await context.RoleLevels.OrderBy(l => l.Level).Select(l => (int?)l.Id).FirstOrDefaultAsync(cancellationToken)
+            ?? throw new BadRequestException("ROLE_LEVEL_NOT_FOUND", "Chưa cấu hình nhóm cấp vai trò.");
+
         var role = new Role
         {
             Name = request.Name,
             Level = request.Level,
+            RoleLevelId = roleLevelId,
             Description = request.Description,
             IsActive = true
         };
@@ -121,8 +131,15 @@ public class DeleteRoleCommandHandler(IApplicationDbContext context, ICurrentUse
         if (!currentUserService.IsSuperAdmin && role.Level <= currentUserService.MinRoleLevel)
             throw new ForbiddenException("ROLE_LEVEL_INVALID", "Bạn chỉ được phân quyền cho vai trò có cấp thấp hơn cấp của bạn.");
 
-        if (role.UserRoles.Any())
-            throw new ConflictException("ROLE_HAS_USERS", $"Vai trò đang có {role.UserRoles.Count} nhân viên. Không thể xóa.");
+        // [BUG-RBAC-05] Đếm cả người nhận vai trò làm vai trò chính (users.role_id), không chỉ user_roles
+        var memberIds = role.UserRoles.Select(ur => ur.UserId).ToHashSet();
+        var primaryIds = await context.Users
+            .Where(u => u.RoleId == role.Id && u.DeletedAt == null)
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
+        memberIds.UnionWith(primaryIds);
+        if (memberIds.Count > 0)
+            throw new ConflictException("ROLE_HAS_USERS", $"Vai trò đang có {memberIds.Count} nhân viên. Không thể xóa.");
 
         role.IsActive = false; // Soft delete
         
@@ -225,10 +242,16 @@ public class CloneRoleCommandHandler(IApplicationDbContext context, ICurrentUser
         if (source.Level < currentUserService.MinRoleLevel)
             throw new ForbiddenException("ROLE_LEVEL_INVALID", "Bạn không thể sao chép vai trò có cấp cao hơn cấp của bạn.");
 
+        // [BUG-RBAC-03] Kiểm tra trùng tên trước khi ghi (unique index uq_roles_name)
+        var newName = request.NewName?.Trim() ?? string.Empty;
+        if (await context.Roles.AnyAsync(r => r.Name == newName, cancellationToken))
+            throw new ConflictException("ROLE_NAME_DUPLICATE", "Tên vai trò đã tồn tại.");
+
         var newRole = new Role
         {
-            Name = request.NewName,
+            Name = newName,
             Level = source.Level,
+            RoleLevelId = source.RoleLevelId, // [BUG-RBAC-09]
             Description = $"Clone from {source.Name}. {source.Description}",
             IsActive = true
         };

@@ -102,7 +102,8 @@ public class GetFraudModerationDashboardQueryHandler(IApplicationDbContext conte
         {
             Id = v.Id,
             ReporterId = v.ReporterId,
-            ReporterName = v.Reporter?.FullName ?? v.Reporter?.User?.FullName ?? "Ứng viên ẩn danh",
+            // [BUG-JOB-06] Bỏ qua tên rỗng/khoảng trắng
+            ReporterName = HR.Application.Common.Helpers.TextHelper.FirstNonBlank(v.Reporter?.FullName, v.Reporter?.User?.FullName) ?? "Ứng viên ẩn danh",
             TargetType = v.TargetType,
             TargetId = v.TargetId,
             TargetTitle = $"Mục ID #{v.TargetId} ({v.TargetType})",

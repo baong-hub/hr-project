@@ -71,13 +71,19 @@ public class CurrentUserService(IHttpContextAccessor httpContextAccessor) : ICur
     {
         get
         {
-            var allowedSitesClaim = httpContextAccessor.HttpContext?.User?.FindFirst("allowedSites")?.Value;
-            if (string.IsNullOrEmpty(allowedSitesClaim)) return Enumerable.Empty<int>();
-
-            return allowedSitesClaim.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            var user = httpContextAccessor.HttpContext?.User;
+            var allowedSitesClaim = user?.FindFirst("allowedSites")?.Value;
+            var sites = (allowedSitesClaim ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(s => int.TryParse(s, out var id) ? id : 0)
                 .Where(id => id > 0)
                 .ToList();
+
+            // [BUG-RBAC-12] Site chính trong claim "siteId" luôn được phép (SiteId đã coi nó hợp lệ); thiếu nó, người phạm vi SITE
+            // có allowedSites rỗng (token cũ / không có dòng user_sites) bị lọc mất toàn bộ dữ liệu site của chính mình.
+            if (int.TryParse(user?.FindFirst("siteId")?.Value, out var primarySiteId) && primarySiteId > 0 && !sites.Contains(primarySiteId))
+                sites.Add(primarySiteId);
+
+            return sites;
         }
     }
 
@@ -138,7 +144,7 @@ public class CurrentUserService(IHttpContextAccessor httpContextAccessor) : ICur
                 {
                     result = dbContext.Users
                         .AsNoTracking()
-                        .Any(u => u.Id == UserId && (u.AccountType == AccountType.Admin || u.UserRoles.Any(ur => ur.Role.Name == "Super Admin" || ur.Role.Name == "Admin" || ur.Role.Level == 0)));
+                        .Any(u => u.Id == UserId && (u.AccountType == AccountType.Admin || u.UserRoles.Any(ur => ur.Role.IsActive && (ur.Role.Name == "Super Admin" || ur.Role.Name == "Admin" || ur.Role.Level == 0))));
                 }
             }
             catch { }

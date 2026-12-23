@@ -38,8 +38,14 @@ public class CreateViolationReportCommandHandler(
             throw new NotFoundException("USER_NOT_FOUND", "Không tìm thấy thông tin người dùng gửi báo cáo.");
         }
 
-        var reporterId = candidate?.Id ?? user?.Id ?? userId;
-        var reporterName = candidate?.FullName ?? user?.FullName ?? user?.Username ?? "Ứng viên";
+        if (candidate == null)
+        {
+            throw new ForbiddenException("VIOLATION_REPORT_CANDIDATE_ONLY", "Chỉ ứng viên mới được gửi báo cáo vi phạm.");
+        }
+
+        var reporterId = candidate.Id;
+        // [BUG-VIO-03] Giá trị đầu tiên có nội dung: họ tên ứng viên → họ tên người dùng → username → "Ứng viên"
+        var reporterName = HR.Application.Common.Helpers.TextHelper.FirstNonBlank(candidate.FullName, user?.FullName, user?.Username) ?? "Ứng viên";
 
         string targetTitle = string.Empty;
         if (req.TargetType == ViolationTargetType.JOB)

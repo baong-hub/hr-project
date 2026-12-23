@@ -139,14 +139,9 @@ public class GetUserPresenceTimelineQueryHandler(
                 var endHour = actualLogoutTime.Hour;
                 hourlyMax[endHour] = Math.Max(hourlyMax[endHour], log.TabCount);
 
-                if (logout.HasValue)
-                {
-                    duration = (int)(logout.Value - log.LoginTime).TotalSeconds;
-                }
-                else
-                {
-                    duration = (int)(DateTime.Now - log.LoginTime).TotalSeconds;
-                }
+                // [BUG-LOG-01] Phiên chưa đăng xuất ở ngày đã qua: thời lượng dừng ở cuối khoảng xem,
+                // khớp với biểu đồ theo giờ (không tính tới DateTime.Now)
+                duration = (int)(actualLogoutTime - log.LoginTime).TotalSeconds;
 
                 totalSeconds += duration;
 

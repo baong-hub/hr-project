@@ -106,4 +106,51 @@ public class CancelInterviewCommandHandlerTests : IDisposable
         var updated = await _context.Interviews.FindAsync(101);
         updated!.Status.Should().Be(InterviewStatus.CANCELLED);
     }
+
+    // INT-UT-020
+    [Fact]
+    public async Task Cancel_KhiNguoiGoiKhongPhaiNtd_NemForbidden()
+    {
+        InterviewTestData.SeedRecruitment(_context);
+        InterviewTestData.SeedInterviews(_context, InterviewStatus.INTERVIEW_SCHEDULED);
+        _currentUserService.UserId.Returns(InterviewTestData.CandidateUserId);
+
+        var act = () => _handler.Handle(new CancelInterviewCommand(InterviewTestData.InterviewId), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<ForbiddenException>()).Which.Code.Should().Be("INTERVIEW_FORBIDDEN");
+        (await _context.Interviews.FindAsync(InterviewTestData.InterviewId))!.Status.Should().Be(InterviewStatus.INTERVIEW_SCHEDULED);
+    }
+
+    // INT-UT-022
+    [Theory]
+    [InlineData(InterviewStatus.INTERVIEW_COMPLETED)]
+    [InlineData(InterviewStatus.EVALUATION)]
+    [InlineData(InterviewStatus.CANCELLED)]
+    public async Task Cancel_KhiLichDaKetThucHoacDaHuy_NemBadRequest(InterviewStatus status)
+    {
+        InterviewTestData.SeedRecruitment(_context);
+        InterviewTestData.SeedInterviews(_context, status);
+        _currentUserService.UserId.Returns(InterviewTestData.EmployerUserId);
+
+        var act = () => _handler.Handle(new CancelInterviewCommand(InterviewTestData.InterviewId), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<BadRequestException>()).Which.Code.Should().Be("INTERVIEW_INVALID_APPLICATION_STATUS");
+        (await _context.Interviews.FindAsync(InterviewTestData.InterviewId))!.Status.Should().Be(status);
+    }
+
+    // INT-UT-023
+    [Theory]
+    [InlineData(InterviewStatus.INTERVIEW_INVITATION)]
+    [InlineData(InterviewStatus.DECLINED)]
+    public async Task Cancel_KhiLoiMoiDangChoHoacBiTuChoi_ChuyenCancelled(InterviewStatus status)
+    {
+        InterviewTestData.SeedRecruitment(_context);
+        InterviewTestData.SeedInterviews(_context, status);
+        _currentUserService.UserId.Returns(InterviewTestData.EmployerUserId);
+
+        var result = await _handler.Handle(new CancelInterviewCommand(InterviewTestData.InterviewId), CancellationToken.None);
+
+        result.Should().BeTrue();
+        (await _context.Interviews.FindAsync(InterviewTestData.InterviewId))!.Status.Should().Be(InterviewStatus.CANCELLED);
+    }
 }

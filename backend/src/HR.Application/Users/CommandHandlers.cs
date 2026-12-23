@@ -221,6 +221,12 @@ public class DeleteUserCommandHandler(IApplicationDbContext context, ICurrentUse
         var user = await context.Users.FirstOrDefaultAsync(u => u.Id == request.Id, cancellationToken)
             ?? throw new NotFoundException("USER_NOT_FOUND", "Không tìm thấy tài khoản.");
 
+        // [BUG-USER-06] Không cho tự vô hiệu hoá tài khoản đang đăng nhập
+        if (user.Id == currentUserService.UserId)
+            throw new BadRequestException("CANNOT_DELETE_SELF", "Không thể vô hiệu hoá chính tài khoản đang đăng nhập.");
+
+        await HR.Application.UserRoles.RbacChangeHelper.EnsureCanManageUserAsync(context, currentUserService, user, cancellationToken);
+
         user.IsActive = false;
         await context.RevokeAllSessionsAsync(sessionValidationService, user.Id, currentUserService.UserId, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
@@ -235,6 +241,11 @@ public class ResetPasswordCommandHandler(IApplicationDbContext context, IPasswor
         var user = await context.Users.FirstOrDefaultAsync(u => u.Id == request.Id, cancellationToken)
             ?? throw new NotFoundException("USER_NOT_FOUND", "Không tìm thấy tài khoản.");
 
+        if (user.Id != currentUserService.UserId)
+        {
+            await HR.Application.UserRoles.RbacChangeHelper.EnsureCanManageUserAsync(context, currentUserService, user, cancellationToken);
+        }
+
         user.PasswordHash = passwordHasher.Hash(request.NewPassword);
         await context.RevokeAllSessionsAsync(sessionValidationService, user.Id, currentUserService.UserId, cancellationToken);
 
@@ -242,13 +253,18 @@ public class ResetPasswordCommandHandler(IApplicationDbContext context, IPasswor
     }
 }
 
-public class UploadUserAvatarCommandHandler(IApplicationDbContext context, IWebHostEnvironmentAccessor envAccessor)
+public class UploadUserAvatarCommandHandler(IApplicationDbContext context, IWebHostEnvironmentAccessor envAccessor, ICurrentUserService currentUserService)
     : IRequestHandler<UploadUserAvatarCommand, string>
 {
     public async Task<string> Handle(UploadUserAvatarCommand request, CancellationToken cancellationToken)
     {
         var user = await context.Users.FirstOrDefaultAsync(u => u.Id == request.UserId, cancellationToken)
             ?? throw new NotFoundException("USER_NOT_FOUND", "Không tìm thấy tài khoản.");
+
+        if (user.Id != currentUserService.UserId)
+        {
+            await HR.Application.UserRoles.RbacChangeHelper.EnsureCanManageUserAsync(context, currentUserService, user, cancellationToken);
+        }
 
         var folder = Path.Combine(envAccessor.WebRootPath, "uploads", "avatars", request.UserId.ToString());
         Directory.CreateDirectory(folder);
@@ -262,8 +278,24 @@ public class UploadUserAvatarCommandHandler(IApplicationDbContext context, IWebH
         await File.WriteAllBytesAsync(filePath, png, cancellationToken);
 
         var relativeUrl = $"/uploads/avatars/{request.UserId}/{fileName}";
+        var oldAvatarUrl = user.AvatarUrl;
         user.AvatarUrl = relativeUrl;
         await context.SaveChangesAsync(cancellationToken);
+
+        // [BUG-USER-07] Xoá ảnh cũ do hệ thống lưu (chỉ trong thư mục avatar của chính user; URL ngoài như ảnh Google thì bỏ qua)
+        var ownPrefix = $"/uploads/avatars/{request.UserId}/";
+        if (!string.IsNullOrWhiteSpace(oldAvatarUrl) && oldAvatarUrl != relativeUrl
+            && oldAvatarUrl.StartsWith(ownPrefix, StringComparison.OrdinalIgnoreCase)
+            && !oldAvatarUrl.Contains(".."))
+        {
+            var oldPath = Path.Combine(envAccessor.WebRootPath, oldAvatarUrl.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
+            try
+            {
+                if (File.Exists(oldPath)) File.Delete(oldPath);
+            }
+            catch (IOException) { /* không chặn việc đổi ảnh nếu xoá file cũ lỗi */ }
+            catch (UnauthorizedAccessException) { }
+        }
 
         return relativeUrl;
     }
@@ -280,6 +312,12 @@ public class AssignUserDirectPermissionsCommandHandler(IApplicationDbContext con
 
         var user = await context.Users.FirstOrDefaultAsync(u => u.Id == request.UserId, cancellationToken)
             ?? throw new NotFoundException("USER_NOT_FOUND", "Không tìm thấy tài khoản.");
+
+        // [BUG-USER-08] Mọi PermissionId phải tồn tại (tránh lỗi FK → 500)
+        var requestedIds = request.Permissions.Select(p => p.PermissionId).Distinct().ToList();
+        var existingPermissionCount = await context.Permissions.CountAsync(p => requestedIds.Contains(p.Id), cancellationToken);
+        if (existingPermissionCount != requestedIds.Count)
+            throw new NotFoundException("PERMISSION_NOT_FOUND", "Có quyền không tồn tại trong danh sách gán.");
 
         var existing = await context.UserPermissions
             .Where(x => x.UserId == request.UserId)
