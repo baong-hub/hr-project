@@ -85,7 +85,7 @@ jobs:
           retention-days: 14
 
   frontend:
-    name: Frontend - lint & build (React + Vite)
+    name: Frontend - lint, unit test & build (React + Vite)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -107,6 +107,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Unit tests (Vitest + jsdom)
+        run: npm test
 
       - name: Type-check & build
         run: npm run build
