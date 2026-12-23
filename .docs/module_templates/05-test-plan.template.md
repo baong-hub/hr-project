@@ -14,7 +14,19 @@ HƯỚNG DẪN ĐIỀN FILE NÀY:
    - Integration: full API endpoint (từ HTTP đến DB)
    - E2E (manual hoặc automation): flow nghiệp vụ xuyên page
 5. Giai đoạn 1, unit + integration là bắt buộc. E2E có thể manual.
+6. File này là ĐẶC TẢ ĐÍCH: liệt kê đủ mọi test case (kể cả chưa viết, kể cả ca mà code hiện đang sai).
+   Kỳ vọng luôn ghi theo hành vi ĐÚNG. Khi triển khai chỉ đổi ký hiệu cột TT, không sửa nội dung ca.
+7. Mã test case: <CODE>-UT-NNN (unit BE), <CODE>-IT-NNN (integration BE), <CODE>-FE-NNN (frontend),
+   <CODE>-E2E-NNN (thủ công). Đánh số liên tục, không tái sử dụng số đã xoá.
+8. Cột TT (trạng thái):
+   ✅ đã có test tự động và pass — ghi `File::Method` thật
+   ⏳ chưa có test — ghi tên method đề xuất (PhuongThuc_DieuKien_KetQua, tiếng Việt không dấu); viết test đúng tên này
+   🐞 lỗi đã biết — code đang sai, test viết theo hành vi đúng sẽ fail tới khi sửa; ghi mã BUG-<CODE>-NN (xem Phụ lục A)
+   🚫 không tự động hoá được ở mức này — nêu lý do, chuyển sang mức test khác hoặc E2E
+9. Ví dụ bên dưới (module lịch hẹn) chỉ minh hoạ định dạng; tham khảo file thật tại .docs/modules/*/05-test-plan.md.
 -->
+
+> **Chú giải TT**: ✅ đã có test · ⏳ chưa có test · 🐞 lỗi đã biết (BUG-xx) · 🚫 không tự động hoá được
 
 ---
 
@@ -60,13 +72,13 @@ VD: HIS.UnitTests/Appointments/Commands/CreateAppointment/CreateAppointmentHandl
 
 **Mocks**: `IAppointmentRepository`, `ICurrentUserService`, `IDateTimeProvider`
 
-| Test method | Scenario | Expected |
-|-------------|----------|----------|
-| `Handle_WhenValidInput_ShouldCreateAppointment` | Input hợp lệ, không trùng lịch | Repo.AddAsync được gọi 1 lần với entity đúng, trả về `AppointmentDto` |
-| `Handle_WhenDoctorHasConflict_ShouldThrowConflictException` | Repo.HasConflictAsync trả về true | Throw `ConflictException` với code `APPOINTMENT_TIME_CONFLICT` [BR-01] |
-| `Handle_ShouldSetStatusToScheduled` | Input hợp lệ | Entity được tạo có `Status = SCHEDULED` |
-| `Handle_ShouldSetAuditFields` | Input hợp lệ, currentUser.Id = 10 | Entity có `CreatedBy = 10`, `CreatedAt = mocked utc` |
-| `Handle_WhenPatientIdNotExists_ShouldThrowNotFound` | Repo check patient → null | Throw `NotFoundException` với code `PATIENT_NOT_FOUND` |
+| ID | Test method | Kịch bản (Given / When) | Kỳ vọng (Then) | Ref | TT |
+|----|-------------|--------------------------|----------------|-----|----|
+| `APT-UT-001` | `Handle_WhenValidInput_ShouldCreateAppointment` | Input hợp lệ, không trùng lịch | Lưu 1 bản ghi, trả về `AppointmentDto` | [US-01] | ✅ `UnitTests/Appointments/CreateAppointmentHandlerTests.cs::Handle_WhenValidInput_ShouldCreateAppointment` |
+| `APT-UT-002` | `Handle_WhenDoctorHasConflict_ShouldThrowConflictException` | Bác sĩ đã có lịch trùng giờ | Throw `ConflictException` code `APPOINTMENT_TIME_CONFLICT` | [BR-01] | ✅ |
+| `APT-UT-003` | `Handle_ShouldSetStatusToScheduled` | Input hợp lệ | Entity có `Status = SCHEDULED` | [BR-03] | ⏳ |
+| `APT-UT-004` | `Handle_ShouldSetAuditFields` | Input hợp lệ, currentUser.Id = 10 | `CreatedBy = 10`, `CreatedAt` gần thời điểm hiện tại | — | ⏳ |
+| `APT-UT-005` | `Handle_WhenPatientIdNotExists_ShouldThrowNotFound` | Bệnh nhân không tồn tại | Throw `NotFoundException` code `PATIENT_NOT_FOUND` | — | 🐞 `BUG-APT-01` |
 
 <!-- Lặp lại cho các handler khác: UpdateAppointmentHandler, DeleteAppointmentHandler, GetAppointmentByIdHandler, ... -->
 
@@ -104,15 +116,14 @@ Nếu Entity có method như `Confirm()`, `Cancel()`, test state transition ở 
 
 ### 4.1 `POST /api/v1/appointments` — [EP-01]
 
-| Test case | Setup | Request | Expected |
-|-----------|-------|---------|----------|
-| Tạo thành công | User có `appointment:create`, patient + doctor tồn tại | Valid body | `201`, body `data.id > 0`, status `SCHEDULED`, DB có record |
-| Trùng lịch | Đã có lịch của doctor 17 lúc 09:00-09:30 | Body với doctor 17, 09:15-09:45 | `409`, `error.code = APPOINTMENT_TIME_CONFLICT` [BR-01] |
-| Thiếu quyền | User không có permission | Valid body | `403`, `error.code = PERMISSION_DENIED` |
-| Chưa đăng nhập | No Authorization header | Valid body | `401` |
-| Validation fail | `startTime > endTime` | Invalid body | `400`, `error.code = VALIDATION_FAILED`, `details[]` chứa field |
-| Patient không tồn tại | patientId = 99999 | | `404`, `error.code = PATIENT_NOT_FOUND` |
-| StartTime trong quá khứ | startTime = yesterday | | `400`, `error.code = APPOINTMENT_START_TIME_IN_PAST` [BR-02] |
+| ID | Tình huống | Setup / Request | Kỳ vọng (status, error.code, DB) | Ref | TT |
+|----|------------|-----------------|----------------------------------|-----|----|
+| `APT-IT-001` | Tạo thành công | User có `appointment:create`, body hợp lệ | `201`, `data.id > 0`, status `SCHEDULED`, DB có record | [US-01] | ✅ |
+| `APT-IT-002` | Trùng lịch | Đã có lịch doctor 17 lúc 09:00-09:30; body 09:15-09:45 | `409`, `APPOINTMENT_TIME_CONFLICT` | [BR-01] | ✅ |
+| `APT-IT-003` | Thiếu quyền | User không có permission | `403` | — | ⏳ |
+| `APT-IT-004` | Chưa đăng nhập | Không có Authorization header | `401` | — | ⏳ |
+| `APT-IT-005` | Validation fail | `startTime > endTime` | `400`, `VALIDATION_FAILED`, `details[]` chứa field | — | ⏳ |
+| `APT-IT-006` | StartTime trong quá khứ | startTime = hôm qua | `400`, `APPOINTMENT_START_TIME_IN_PAST` | [BR-02] | ⏳ |
 
 ### 4.2 `GET /api/v1/appointments/{id}` — [EP-02]
 
@@ -313,3 +324,22 @@ Module coi là **Done** khi:
 - [ ] Mọi state transition có test
 - [ ] Manual E2E checklist cover hết user story chính
 - [ ] Definition of Done rõ ràng, đo được
+
+---
+
+## Phụ lục A. Lỗi đã biết
+
+<!-- Mỗi lỗi code đang sai: test case tương ứng mang TT 🐞. Khi sửa xong: đổi TT test case → ✅, cột Trạng thái → Đã sửa. -->
+
+| Mã | Mức độ | Vị trí (file:dòng) | Kịch bản tái hiện | Hành vi đúng / Cách sửa | Test case | Trạng thái |
+|----|--------|--------------------|-------------------|--------------------------|-----------|------------|
+| `BUG-APT-01` | Trung bình | `Appointments/CreateAppointmentHandler.cs:42` | Tạo lịch với patientId không tồn tại → 500 | Trả `404 PATIENT_NOT_FOUND` | `APT-UT-005` | Chưa sửa |
+
+---
+
+## Phụ lục B. Truy vết BR → Test case
+
+| BR | Unit | Integration | E2E |
+|----|------|-------------|-----|
+| [BR-01] | `APT-UT-002` | `APT-IT-002` | `APT-E2E-02` |
+| [BR-02] | — | `APT-IT-006` | — |

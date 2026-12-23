@@ -8,6 +8,7 @@
 |---|---|---|---|
 | Unit test | xUnit, NSubstitute (mock), FluentAssertions, EF Core InMemory | `backend/tests/HR.UnitTests` | `dotnet test backend/tests/HR.UnitTests` |
 | Integration / API test | `WebApplicationFactory<Program>` + Testcontainers MySQL (cần Docker) | `backend/tests/HR.IntegrationTests` | `dotnet test backend/tests/HR.IntegrationTests` |
+| Frontend unit test | Vitest + jsdom (mock `api.service`) | `frontend/src/**/*.spec.ts` | `cd frontend && npm test` |
 | API test qua HTTP thật | Postman collection + Newman | `backend/tests/api/postman` | xem mục 4 |
 | Load test | k6 | `backend/tests/load/k6-public-api.js` | xem mục 5 |
 
@@ -20,6 +21,13 @@
 - Dự án dùng **NSubstitute** thay cho Moq (cùng vai trò): `Substitute.For<T>()` ≈ `new Mock<T>().Object`, `x.Method().Returns(v)` ≈ `Setup(...).Returns(v)`, `Received(1)` ≈ `Verify(..., Times.Once)`.
 
 Các nhóm test phân quyền: `Security/Authorization/*` (handler, policy provider, quy ước khai báo phân quyền cho mọi endpoint), `UserRoles/RbacCommandHandlersTests` (phân cấp vai trò, audit log, tăng phiên bản quyền thay vì đăng xuất, Least Privilege), `Security/RolePermissionHelperTests`.
+
+### Frontend (Vitest)
+
+- `npm test` chạy một lần (CI dùng lệnh này), `npm run test:watch` tự chạy lại khi sửa code.
+- Cấu hình ở khối `test` trong `frontend/vite.config.ts`: môi trường `jsdom` để có `localStorage`, `window`.
+- Mock API bằng `vi.mock('./api.service', ...)`, ép kiểu bằng `(api.get as Mock)`; import `describe/it/expect/vi` từ `'vitest'` (không bật globals).
+- Windows + Git Bash: `cd /d/...` rồi `npm test` có thể báo `Cannot read properties of undefined (reading 'config')` do ký tự ổ đĩa `d:`/`D:` khác hoa thường làm Vitest bị nạp hai lần. Dùng `cd D:/Projects/HR/frontend` hoặc PowerShell.
 
 ## 3. Integration / API test (xUnit)
 
@@ -70,3 +78,7 @@ reportgenerator -reports:"TestResults/**/coverage.cobertura.xml" -targetdir:cove
 ```
 
 Coverage là chỉ số tham khảo để tìm code chưa được test, không phải mục tiêu. Trên CI, bảng tóm tắt coverage nằm ở trang Summary của lần chạy, báo cáo HTML nằm trong artifact `backend-test-results`.
+
+## Thiết kế test case
+
+Thiết kế test case cho toàn bộ 22 module nằm trong `.docs/modules/<module>/05-test-plan.md`. Bảng tổng hợp và thứ tự ưu tiên triển khai xem tại [modules/00-test-plan-index.md](modules/00-test-plan-index.md). Khi viết test mới, đặt đúng tên method ghi trong test plan, rồi đổi ký hiệu ⏳ thành ✅.
