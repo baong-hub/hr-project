@@ -125,7 +125,7 @@ public class DepartmentsController(ApplicationDbContext context) : ControllerBas
         if (ids.Count == 0) return new Dictionary<int, string?>();
         return await context.Users.AsNoTracking()
             .Where(u => ids.Contains(u.Id))
-            .ToDictionaryAsync(u => u.Id, u => u.FullName ?? u.Username);
+            .ToDictionaryAsync(u => u.Id, u => (string?)(u.FullName ?? u.Username));
     }
 
     private static string? ManagerName(Department d, Dictionary<int, string?> managers) =>

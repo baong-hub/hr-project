@@ -12,7 +12,9 @@ public class UpdateCompanyValidator : AbstractValidator<UpdateCompanyCommand>
             .MaximumLength(150).WithMessage("Tên công ty không được vượt quá 150 ký tự.");
 
         RuleFor(x => x.Website)
-            .Must(uri => string.IsNullOrEmpty(uri) || Uri.TryCreate(uri, UriKind.Absolute, out _))
+            // [BUG-COMP-03] Chỉ nhận http/https: trên Linux "/relative/path" cũng là Uri tuyệt đối (file:///relative/path)
+            .Must(uri => string.IsNullOrEmpty(uri)
+                || (Uri.TryCreate(uri, UriKind.Absolute, out var parsed) && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps)))
             .WithMessage("Website phải đúng định dạng URL.");
 
         RuleFor(x => x.SizeRange)

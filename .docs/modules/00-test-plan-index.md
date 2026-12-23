@@ -28,7 +28,7 @@ Cột "Bug mở/tổng" lấy từ Phụ lục A của từng file.
 | [interviews](interviews/05-test-plan.md) | `INT` | 87 | 50 | 17 | 11 | 154 | 0 | 0 | 0 | 0/2 |
 | [job_offers](job_offers/05-test-plan.md) | `OFFER` | 67 | 44 | 10 | 10 | 121 | 0 | 0 | 0 | 0/4 |
 | [technical_tests](technical_tests/05-test-plan.md) | `TEST` | 84 | 44 | 18 | 12 | 146 | 0 | 0 | 0 | 0/3 |
-| [companies](companies/05-test-plan.md) | `COMP` | 77 | 39 | 9 | 9 | 125 | 0 | 0 | 0 | 0/2 |
+| [companies](companies/05-test-plan.md) | `COMP` | 77 | 39 | 9 | 9 | 125 | 0 | 0 | 0 | 0/3 |
 | [cv_profiles](cv_profiles/05-test-plan.md) | `CV` | 99 | 40 | 12 | 8 | 151 | 0 | 0 | 0 | 0/2 |
 | [subscriptions](subscriptions/05-test-plan.md) | `SUB` | 77 | 23 | 7 | 9 | 107 | 0 | 0 | 0 | 0/3 |
 | [contact](contact/05-test-plan.md) | `CONT` | 16 | 7 | 6 | 6 | 29 | 0 | 0 | 0 | 0/0 |
@@ -38,7 +38,7 @@ Cột "Bug mở/tổng" lấy từ Phụ lục A của từng file.
 | [notifications](notifications/05-test-plan.md) | `NOTI` | 39 | 18 | 13 | 6 | 70 | 0 | 0 | 0 | 0/3 |
 | [messages](messages/05-test-plan.md) | `MSG` | 47 | 27 | 10 | 7 | 82 | 0 | 0 | 2 | 0/3 |
 | [integrations](integrations/05-test-plan.md) | `INTG` | 71 | 41 | 11 | 9 | 122 | 0 | 0 | 1 | 0/8 |
-| **Tổng** | | **1550** | **744** | **269** | **178** | **2538** | **0** | **0** | **25** | **0/88** |
+| **Tổng** | | **1550** | **744** | **269** | **178** | **2538** | **0** | **0** | **25** | **0/89** |
 
 ## Thứ tự ưu tiên triển khai đề xuất
 

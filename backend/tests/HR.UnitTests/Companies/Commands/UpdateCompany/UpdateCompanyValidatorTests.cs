@@ -94,7 +94,9 @@ public class UpdateCompanyValidatorTests
     // COMP-UT-015
     [Theory]
     [InlineData("abc")]
-    [InlineData("/relative/path")]
+    [InlineData("/relative/path")]   // [BUG-COMP-03] Linux: file:///relative/path
+    [InlineData("ftp://a.vn")]
+    [InlineData("javascript:alert(1)")]
     public void Validate_WebsiteKhongPhaiUrlTuyetDoi_BaoLoi(string website)
     {
         _validator.Validate(Valid() with { Website = website }).Errors.Should().Contain(e => e.PropertyName == "Website");
@@ -105,6 +107,7 @@ public class UpdateCompanyValidatorTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("https://a.vn")]
+    [InlineData("http://a.vn/gioi-thieu")]
     public void Validate_WebsiteRongHoacUrlHopLe_KhongBaoLoi(string? website)
     {
         _validator.Validate(Valid() with { Website = website }).Errors.Should().NotContain(e => e.PropertyName == "Website");
