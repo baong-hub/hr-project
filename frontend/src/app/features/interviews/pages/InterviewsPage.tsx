@@ -130,8 +130,19 @@ export const InterviewsPage: React.FC = () => {
 
     if (confirmMsg && !window.confirm(confirmMsg)) return;
 
+    // [BUG-INT-02] Từ chối lời mời phải kèm lý do (BR-07)
+    let reason: string | undefined;
+    if (status === 'DECLINED') {
+      const input = window.prompt('Vui lòng nhập lý do từ chối buổi phỏng vấn:');
+      if (!input || !input.trim()) {
+        toast.error('Bạn cần nhập lý do khi từ chối lời mời phỏng vấn.');
+        return;
+      }
+      reason = input.trim();
+    }
+
     try {
-      const res = await interviewsService.updateStatus(id, status);
+      const res = await interviewsService.updateStatus(id, status, reason);
       if (res.data?.success) {
         toast.success('Cập nhật trạng thái thành công.');
         fetchInterviews();

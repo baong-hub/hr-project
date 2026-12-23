@@ -16,9 +16,9 @@ export const useHasPermission = (permissionCode?: string): boolean => {
     // Nếu không có user (chưa đăng nhập) thì false
     if (!user) return false;
     
-    // Kiểm tra nếu là Super Admin (có role Super Admin hoặc username là admin) thì có tất cả các quyền
+    // Super Admin (theo vai trò, KHÔNG theo username - BUG-RBAC-08) thì có tất cả các quyền
     const roles = (user.roles as string[]) || [];
-    const isSuperAdmin = roles.includes('Super Admin') || roles.includes('super_admin') || user.username === 'admin';
+    const isSuperAdmin = roles.includes('Super Admin') || roles.includes('super_admin');
     if (isSuperAdmin) return true;
     
     if (!user.permissions) return false;

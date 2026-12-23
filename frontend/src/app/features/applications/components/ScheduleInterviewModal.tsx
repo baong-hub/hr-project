@@ -22,9 +22,22 @@ export const ScheduleInterviewModal: React.FC<ScheduleInterviewModalProps> = ({
     meetingLink: 'https://meet.google.com/abc-defg-hij',
     notes: 'Phỏng vấn vòng 1 về kiến thức chuyên môn và kinh nghiệm thực chiến.'
   });
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleScheduleInterview = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // [BUG-INT-01] Kiểm tra phía client trước khi gọi API: thời gian phải ở tương lai, phỏng vấn online phải có link
+    const scheduled = new Date(interviewForm.scheduledAt);
+    if (!interviewForm.scheduledAt || Number.isNaN(scheduled.getTime()) || scheduled.getTime() <= Date.now()) {
+      setFormError('Thời gian phỏng vấn phải ở tương lai.');
+      return;
+    }
+    if (interviewForm.location === 'Online' && !interviewForm.meetingLink.trim()) {
+      setFormError('Vui lòng nhập đường dẫn phòng họp trực tuyến.');
+      return;
+    }
+    setFormError(null);
 
     try {
       await interviewsService.createInterview({
@@ -58,7 +71,10 @@ export const ScheduleInterviewModal: React.FC<ScheduleInterviewModalProps> = ({
         </>
       }
     >
-      <form id="schedule-interview-form" onSubmit={handleScheduleInterview}>
+      <form id="schedule-interview-form" onSubmit={handleScheduleInterview} noValidate>
+        {formError && (
+          <div role="alert" style={{ color: '#dc2626', marginBottom: 12 }}>{formError}</div>
+        )}
         <div className={styles.formGroup}>
           <label>Vị trí ứng tuyển</label>
           <input type="text" disabled value={app.jobTitle} />

@@ -407,8 +407,8 @@ export const ApplicationsPage: React.FC = () => {
                             <FileText size={12} />
                           </a>
                           
-                          {/* Shortlist & Chat Action */}
-                          {stage.key !== 'SHORTLISTED' && stage.key !== 'HIRED' && stage.key !== 'REJECTED' && (
+                          {/* Shortlist & Chat: chỉ khi đơn còn chuyển tiến được sang SHORTLISTED (backend chặn đơn đã qua vòng / đã kết thúc) */}
+                          {(stage.key === 'APPLIED' || stage.key === 'SCREENING') && (
                             <button 
                               className={`${styles.cardBtn} ${styles.cardBtnInfo}`} 
                               onClick={() => handleShortlistAndChat(app)}

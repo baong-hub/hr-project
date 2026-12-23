@@ -8,9 +8,13 @@ import { UserResetPasswordModal } from '../../components/UserResetPasswordModal/
 import { ActiveSessionsModal } from '../../components/ActiveSessionsModal/ActiveSessionsModal';
 import { Edit, Key, Trash2, UserPlus, RefreshCw, ShieldAlert, Monitor } from 'lucide-react';
 import styles from './UserManagementPage.module.scss';
+import { useHasPermission } from '../../../../core/hooks/useHasPermission';
 
 export const UserManagementPage = () => {
   const { t } = useTranslation();
+  // [BUG-USER-11] Ẩn thao tác khi không có quyền tương ứng
+  const canCreate = useHasPermission('user:create');
+  const canDelete = useHasPermission('user:delete');
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(false);
   const [params, setParams] = useState<GetUsersParams>({ page: 1, pageSize: 20, keyword: '' });
@@ -110,7 +114,9 @@ export const UserManagementPage = () => {
           <Button variant="outline" onClick={() => handleOpenUserSessions()} icon={<ShieldAlert size={18} />}>
             Giám sát phiên đăng nhập
           </Button>
-          <Button onClick={handleAdd} icon={<UserPlus size={18} />}>{t('user.add') || 'Thêm tài khoản'}</Button>
+          {canCreate && (
+            <Button onClick={handleAdd} icon={<UserPlus size={18} />}>{t('user.add') || 'Thêm tài khoản'}</Button>
+          )}
         </div>
       </div>
 
@@ -181,7 +187,9 @@ export const UserManagementPage = () => {
                       <button onClick={() => handleOpenUserSessions(u)} title="Giám sát phiên & Đăng xuất từ xa"><Monitor size={16} /></button>
                       <button onClick={() => handleEdit(u)} title={t('common.edit') || 'Sửa thông tin'}><Edit size={16} /></button>
                       <button onClick={() => handleResetPass(u)} title={t('user.reset_password') || 'Đặt lại mật khẩu'}><Key size={16} /></button>
-                      <button onClick={() => handleDelete(u.id)} title={t('user.disable') || 'Vô hiệu hóa'} className={styles.deleteBtn}><Trash2 size={16} /></button>
+                      {canDelete && (
+                        <button onClick={() => handleDelete(u.id)} title={t('user.disable') || 'Vô hiệu hóa'} className={styles.deleteBtn}><Trash2 size={16} /></button>
+                      )}
                     </td>
                   </tr>
                 )) : (

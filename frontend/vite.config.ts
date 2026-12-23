@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
@@ -42,6 +43,11 @@ export default defineConfig({
         },
       },
     },
+  },
+  // Kiểm thử bằng Vitest: `npm test`. jsdom giả lập trình duyệt (localStorage, window) cho các service.
+  test: {
+    environment: 'jsdom',
+    include: ['src/**/*.{spec,test}.{ts,tsx}'],
   },
   server: {
     host: '0.0.0.0',

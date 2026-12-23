@@ -366,9 +366,17 @@ export const EmployerAppManagePage: React.FC = () => {
       } else {
         toast.error(res.data?.error?.message || 'Không thể xếp hạng ứng viên.');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      toast.error('Lỗi khi chạy AI Ranking. Vui lòng thử lại.');
+      // [BUG-INTG-06] Gói FREE bị 403: báo rõ cần gói PRO và mời nâng cấp thay vì lỗi chung
+      if (err?.response?.status === 403) {
+        toast.error('AI xếp hạng ứng viên chỉ dành cho gói PRO trở lên.');
+        if (window.confirm('Tính năng này cần gói PRO. Bạn có muốn xem các gói dịch vụ để nâng cấp không?')) {
+          navigate('/pricing');
+        }
+      } else {
+        toast.error('Lỗi khi chạy AI Ranking. Vui lòng thử lại.');
+      }
     } finally {
       setRankingLoading(false);
     }

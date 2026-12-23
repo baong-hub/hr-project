@@ -144,6 +144,18 @@ export const UserFormModal = ({ isOpen, onClose, onSave, user }: UserFormModalPr
         return;
       }
 
+      // [BUG-USER-10] Kiểm tra độ mạnh mật khẩu phía client (cùng chính sách với backend)
+      if (formData.password) {
+        const pwd: string = formData.password;
+        const strong = pwd.length >= 8 && pwd.length <= 50
+          && /[A-Z]/.test(pwd) && /[a-z]/.test(pwd) && /[0-9]/.test(pwd) && /[^\w\s]/.test(pwd);
+        if (!strong) {
+          setError('Mật khẩu phải dài 8–50 ký tự, gồm chữ hoa, chữ thường, chữ số và ký tự đặc biệt');
+          setLoading(false);
+          return;
+        }
+      }
+
       const defaultSiteId = Number(formData.siteId) || (sites.length > 0 ? sites[0].id : 1);
       const accessibleSiteIds = (formData.accessibleSiteIds && formData.accessibleSiteIds.length > 0)
         ? formData.accessibleSiteIds
