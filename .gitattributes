@@ -1,0 +1,2 @@
+# Script shell phải giữ LF kể cả trên Windows (core.autocrlf=true), nếu không bash báo lỗi \r
+*.sh text eol=lf

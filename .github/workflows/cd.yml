@@ -1,8 +1,14 @@
 name: CD
 
 # Luồng: push main / tag vX.Y.Z -> [CI] build + test toàn bộ -> (needs: ci) build & push Docker image lên
-# GitHub Container Registry -> (needs: build-and-push) triển khai lên máy chủ qua SSH.
-# Bước deploy tự bỏ qua nếu chưa khai báo secrets SERVER_HOST / SERVER_USER / SERVER_SSH_KEY.
+# GitHub Container Registry (ghcr.io/<repo>/hr-api|hr-frontend:sha-<commit>).
+#
+# Triển khai lên link public: máy chủ hiện tại TỰ KÉO bản mới (deploy/auto-deploy.sh, Task Scheduler 5 phút/lần):
+# khi lần chạy CD này thành công trên main, máy chủ sao lưu CSDL, kéo image sha-<commit> và khởi động lại.
+# Ai merge/push được vào main là triển khai được, không cần truy cập máy chủ. Xem deploy/README.md.
+#
+# Job "deploy" (SSH) bên dưới chỉ dành cho máy chủ Linux truy cập được qua SSH; tự bỏ qua nếu chưa khai báo
+# secrets SERVER_HOST / SERVER_USER / SERVER_SSH_KEY.
 on:
   push:
     branches: [main]
@@ -98,7 +104,7 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Bo qua deploy::Chua khai bao secrets SERVER_HOST, SERVER_USER, SERVER_SSH_KEY - image da duoc day len GHCR, bo qua buoc deploy."
+            echo "::notice title=Bo qua deploy::Image da duoc day len GHCR. May chu tu keo ban moi trong vong ~5 phut (deploy/auto-deploy.sh); bo qua buoc SSH vi chua khai bao secrets SERVER_HOST, SERVER_USER, SERVER_SSH_KEY."
           fi
           echo "IMAGE_REGISTRY=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
