@@ -55,7 +55,7 @@
 | [BR-08] | Mở khoá liên hệ: chỉ ứng viên `PUBLIC` (khác → 404 `CANDIDATE_NOT_FOUND`); NTD phải thuộc công ty (403 `COMPANY_REQUIRED`); mỗi lần mở khoá mới trừ 1 lượt trong tháng theo `MaxCvViews` của gói (hết → 403 `PLAN_CV_VIEW_LIMIT_REACHED`); đã mở khoá trước đó hoặc ứng viên đã ứng tuyển vào công ty → không trừ lượt; Admin không giới hạn, không ghi nhận lượt. | `UnlockCandidateContactCommand.cs:27-93` |
 | [BR-09] | Mời ứng tuyển: ứng viên phải tồn tại (404 `CANDIDATE_NOT_FOUND`) và `PUBLIC` (400 `CANDIDATE_PRIVATE`); tin phải thuộc công ty của NTD (khác → 404 `JOB_NOT_FOUND`, không gửi gì); gửi thông báo `JOB_INVITATION`, gửi email nền (lỗi email không làm hỏng lời mời), tạo mới hoặc tái sử dụng hội thoại + thêm tin nhắn lời mời, tăng `CandidateUnreadCount`. Chưa đăng nhập → 401. | `InviteCandidateToJobCommandHandler.cs` |
 | [BR-10] | Bộ lọc tìm kiếm: từ khoá trong họ tên/mục tiêu/tóm tắt/kỹ năng/vị trí/công ty cũ; nhiều kỹ năng (dấu phẩy) = phải có đủ; địa điểm theo mã tỉnh/tên/tên gọi khác/khoá cũ (hanoi, hcm, tphcm, danang, haiphong, cantho, 2 ký tự); số năm kinh nghiệm tính từ mốc thời gian, không có thì ước lượng từ tóm tắt; cấp bậc Junior/Fresher ≤ 2, Mid 2–4, Senior 5–8, Lead/Manager ≥ 8, không nhận diện → không lọc; page ≥ 1, pageSize kẹp [1,100], thứ tự Id giảm dần. | `SearchCandidatesHandler.cs:38-122, 246-289` |
-| [BR-11] | Danh sách CV của tôi: chỉ CV của mình, mặc định trước rồi mới nhất; chưa có hồ sơ ứng viên → rỗng. Hồ sơ của tôi: chưa có `Candidate` → hồ sơ trống từ tài khoản (PRIVATE); họ tên/ảnh rỗng lấy từ tài khoản; kỹ năng không trùng. | `GetCandidateCvsHandler.cs`, `GetMyCandidateProfileHandler.cs` |
+| [BR-11] | Danh sách CV của tôi: chỉ CV của mình, mặc định trước rồi mới nhất; chưa có hồ sơ ứng viên → rỗng. Hồ sơ của tôi: chưa có `Candidate` → hồ sơ trống từ tài khoản (PRIVATE); họ tên/ảnh rỗng lấy từ tài khoản; kỹ năng không trùng. Đường dẫn CV có mà tệp không còn trên máy chủ → cờ `FileMissing` / `DefaultCvFileMissing` / `CvFileMissing` = true để giao diện báo "Tệp CV không còn trên máy chủ" thay vì mở link 404. | `GetCandidateCvsHandler.cs`, `GetMyCandidateProfileHandler.cs`, `LocalStorageService.FileExists` |
 
 ### 2.2 Độ phủ hiện tại (unit + integration, đo 2026-12-17)
 
@@ -254,6 +254,26 @@ Khoảng trống chính: `PdfFileValidator` chưa có test trực tiếp; BUG-CV
 | `CV-UT-098` | `HR.UnitTests/Cvs/CvCommandsCoverageTests.cs::InviteCandidate_KhongCoHoTenNaoVaKhongCoEmail_DungTenUngVienMacDinhVaKhongGuiEmail` | Ứng viên không họ tên, không email | Tên "Ứng viên"; không gọi `SendJobInvitationEmailAsync` | [BR-09] | ✅ |
 | `CV-UT-099` | `HR.UnitTests/Cvs/CvCommandsCoverageTests.cs::InviteCandidate_GuiEmailLoi_KhongLamHongLoiMoi` | `IEmailService` ném exception | Vẫn trả `true`, hội thoại/tin nhắn được lưu | [BR-09] | ✅ |
 
+### 3.12 Cờ tệp CV đã mất (`LocalStorageService.FileExists`, `FileMissing` / `DefaultCvFileMissing`)
+
+**File**: `HR.UnitTests/Cvs/CvFileMissingTests.cs`   **Phụ thuộc mock**: `IWebHostEnvironment` (wwwroot tạm), `IStorageService`, `ICurrentUserService`
+
+Tệp CV có bản ghi trong DB nhưng không còn trên máy chủ: API báo cờ để giao diện hiện "Tệp CV không còn trên máy chủ" thay vì mở link 404.
+
+| ID | Test method | Kịch bản (Given / When) | Kỳ vọng (Then) | Ref | TT |
+|----|-------------|--------------------------|----------------|-----|----|
+| `CV-UT-100` | `HR.UnitTests/Cvs/CvFileMissingTests.cs::FileExists_TepConTrenMayChu_TraVeTrue` | Tệp `/uploads/cvs/abc.pdf` có trong wwwroot | `true` | [BR-11] | ✅ |
+| `CV-UT-101` | `HR.UnitTests/Cvs/CvFileMissingTests.cs::FileExists_TepDaMat_TraVeFalse` | DB còn đường dẫn nhưng tệp đã mất (dựng lại container trước khi có volume uploads) | `false` | [BR-11] | ✅ |
+| `CV-UT-102` | `HR.UnitTests/Cvs/CvFileMissingTests.cs::FileExists_DuongDanRong_TraVeFalse` | [Theory] `null`, `""`, `"   "` | `false` | [BR-11] | ✅ |
+| `CV-UT-103` | `HR.UnitTests/Cvs/CvFileMissingTests.cs::FileExists_UrlNgoai_KhongKiemDuocNenCoiLaCon` | [Theory] URL `http://`, `https://` | `true` (không kiểm được tệp ngoài) | [BR-11] | ✅ |
+| `CV-UT-104` | `HR.UnitTests/Cvs/CvFileMissingTests.cs::FileExists_DuongDanThoatRaNgoaiWwwroot_TraVeFalse` | `/../secret.txt`, `/uploads/../../secret.txt` (tệp có thật ngoài wwwroot) | `false` (chặn path traversal) | [BR-11] | ✅ |
+| `CV-UT-105` | `HR.UnitTests/Cvs/CvFileMissingTests.cs::IsFileMissing_ChiDungKhiCoDuongDanMaTepKhongCon` | Tệp còn / tệp mất / `null` / rỗng | Chỉ `true` khi có đường dẫn mà tệp không còn | [BR-11] | ✅ |
+| `CV-UT-106` | `HR.UnitTests/Cvs/CvFileMissingTests.cs::SearchCandidates_CvMacDinhMatTep_BaoDefaultCvFileMissing` | Admin tìm kiếm, CV mặc định mất tệp | `DefaultCvUrl` giữ nguyên, `DefaultCvFileMissing = true` | [BR-11] | ✅ |
+| `CV-UT-107` | `HR.UnitTests/Cvs/CvFileMissingTests.cs::SearchCandidates_CvMacDinhConTep_KhongBaoMat` | CV mặc định còn tệp | `DefaultCvFileMissing = false` | [BR-11] | ✅ |
+| `CV-UT-108` | `HR.UnitTests/Cvs/CvFileMissingTests.cs::SearchCandidates_ChuaMoKhoa_KhongLoDuongDanVaKhongKiemTep` | NTD chưa mở khoá | `DefaultCvUrl = null`, cờ `false`, không gọi `FileExists` | [BR-11] | ✅ |
+| `CV-UT-109` | `HR.UnitTests/Cvs/CvFileMissingTests.cs::UnlockContact_CvMacDinhMatTep_BaoDefaultCvFileMissing` | Mở khoá ứng viên có CV mặc định mất tệp | `DefaultCvFileMissing = true` | [BR-11] | ✅ |
+| `CV-UT-110` | `HR.UnitTests/Cvs/CvFileMissingTests.cs::GetCandidateCvs_DanhDauDungCvMatTep` | 3 CV: còn tệp / mất tệp / không có tệp | `FileMissing` lần lượt `false` / `true` / `false` | [BR-11] | ✅ |
+
 ---
 
 ## 4. Integration Tests (Backend)
@@ -368,6 +388,15 @@ Khoảng trống chính: `PdfFileValidator` chưa có test trực tiếp; BUG-CV
 | `CV-FE-011` | `getOrCreateDirectChat(userId, jobId)` | `getOrCreateDirectChat_WhenCalled_ShouldPostCandidateAndJob` | `api.post('/messages/get-or-create-direct', { candidateUserId, jobId })` | ✅ `frontend/src/app/core/services/cvs.service.spec.ts::getOrCreateDirectChat_WhenCalled_ShouldPostCandidateAndJob` |
 | `CV-FE-012` | Mọi method | `cvsService_WhenApiRejects_ShouldPropagateError` | Lỗi từ `api` được ném tiếp | ✅ `frontend/src/app/core/services/cvs.service.spec.ts::cvsService_WhenApiRejects_ShouldPropagateError` |
 
+### 5.2 Hiển thị CV mất tệp
+
+**File**: `frontend/src/app/features/applications/pages/ApplicationsPage.spec.tsx`
+
+| ID | Test case | Kỳ vọng | TT |
+|----|-----------|---------|----|
+| `CV-FE-013` | `cvFileMissing=true: thay link tải bằng nút vô hiệu và báo tệp không còn` | Không có `<a href>` tới tệp, có nút `aria-disabled` "Tệp CV không còn trên máy chủ" | ✅ |
+| `CV-FE-014` | `tệp còn: vẫn có link tải CV` | Có link tải CV, không có cảnh báo | ✅ |
+
 ---
 
 ## 6. End-to-End (Manual) Test Checklist
@@ -408,6 +437,12 @@ Tài khoản mẫu (mục 7): `uv01@hr.test` (ứng viên PUBLIC, 2 CV), `uv02@h
 - [ ] Mở khoá các ứng viên khác tới hết lượt gói FREE → lượt tiếp theo báo hết hạn mức và gợi ý nâng cấp.
 - [ ] Ứng viên đã ứng tuyển vào tin của ACME → liên hệ hiển thị sẵn, không cần mở khoá.
 - **Kỳ vọng**: như từng bước; `admin@hr.test` tìm kiếm thấy liên hệ của mọi ứng viên PUBLIC.
+
+### CV-E2E-09 CV mất tệp trên máy chủ [BR-11]
+- [ ] Xoá tệp PDF của CV mặc định `uv01` trong volume uploads (giữ bản ghi DB).
+- [ ] `ntd.pro@beta.test` mở chi tiết `uv01` (đã mở khoá) → hiện "Tệp CV không còn trên máy chủ", không có nút "Mở xem CV".
+- [ ] Quản lý đơn ứng tuyển: cột CV hiện "Tệp CV đã mất", nút tải bị vô hiệu, khung xem PDF thay bằng thông báo.
+- [ ] `uv01` vào "CV của tôi" → CV có nhãn "Tệp CV không còn trên máy chủ, vui lòng tải lại CV"; tải lại CV → xem bình thường.
 
 ### CV-E2E-07 Mời ứng viên ứng tuyển [BR-09]
 - [ ] `ntd.pro@beta.test` mở hồ sơ `uv01` → "Mời ứng tuyển" → chọn tin của BETA, nhập lời nhắn → Gửi.
@@ -499,4 +534,4 @@ Tài khoản mẫu (mục 7): `uv01@hr.test` (ứng viên PUBLIC, 2 CV), `uv02@h
 | [BR-08] | `CV-UT-081`–`089` | `CV-IT-037`–`039` | `CV-E2E-05`, `06` |
 | [BR-09] | `CV-UT-090`–`099` | `CV-IT-032`–`035` | `CV-E2E-05`, `07` |
 | [BR-10] | `CV-UT-064`–`074`, `078`, `079` | `CV-IT-031` | `CV-E2E-06` |
-| [BR-11] | `CV-UT-053`–`061` | `CV-IT-001`, `015` | `CV-E2E-01` |
+| [BR-11] | `CV-UT-053`–`061`, `100`–`110`; `CV-FE-013`, `014` | `CV-IT-001`, `015` | `CV-E2E-01`, `09` |

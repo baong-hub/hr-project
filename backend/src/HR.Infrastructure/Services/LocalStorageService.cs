@@ -56,6 +56,33 @@ public class LocalStorageService(IWebHostEnvironment environment) : IStorageServ
         }
     }
 
+    public bool FileExists(string? fileUrl)
+    {
+        if (string.IsNullOrWhiteSpace(fileUrl)) return false;
+        if (fileUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            fileUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return true; // tệp lưu ở nơi khác: không kiểm được, giữ nguyên hành vi mở link
+        }
+
+        try
+        {
+            var webRoot = Path.GetFullPath(environment.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"));
+            var relative = fileUrl.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+            var fullPath = Path.GetFullPath(Path.Combine(webRoot, relative));
+
+            // Chặn đường dẫn kiểu "../" trỏ ra ngoài wwwroot
+            var rootWithSeparator = webRoot.EndsWith(Path.DirectorySeparatorChar) ? webRoot : webRoot + Path.DirectorySeparatorChar;
+            if (!fullPath.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase)) return false;
+
+            return File.Exists(fullPath);
+        }
+        catch
+        {
+            return false; // đường dẫn chứa ký tự không hợp lệ
+        }
+    }
+
     public string GetFileUrl(string relativePath)
     {
         if (string.IsNullOrWhiteSpace(relativePath)) return string.Empty;

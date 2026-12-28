@@ -272,6 +272,21 @@
   background: var(--color-bg-hover);
 }
 
+.cardBtnDisabled,
+.cardBtnDisabled:hover {
+  opacity: 0.4;
+  cursor: not-allowed;
+  border-color: var(--color-border-default);
+  color: var(--color-text-secondary);
+  background: var(--color-bg-card);
+}
+
+.cvFileMissingText {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-danger);
+}
+
 .cardBtnPrimary {
   color: var(--color-primary);
 

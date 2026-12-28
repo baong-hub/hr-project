@@ -94,3 +94,41 @@ describe('ApplicationsPage – lên lịch phỏng vấn', () => {
     consoleError.mockRestore();
   });
 });
+
+/** Tệp CV không còn trên máy chủ (API trả cvFileMissing=true): không hiện link tải dẫn tới trang 404. */
+describe('ApplicationsPage – tệp CV đã mất', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  const render = async (apps: unknown[]) => {
+    vi.mocked(applicationsService.getApplications).mockResolvedValue({ data: { success: true, data: apps } } as never);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root.render(<MemoryRouter><ApplicationsPage /></MemoryRouter>);
+    });
+    await flush();
+  };
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.clearAllMocks();
+  });
+
+  it('cvFileMissing=true: thay link tải bằng nút vô hiệu và báo tệp không còn', async () => {
+    await render([{ ...shortlistedApp, cvFileUrl: '/uploads/cvs/mat.pdf', cvFileMissing: true }]);
+
+    expect(container.querySelector('a[href="/uploads/cvs/mat.pdf"]')).toBeNull();
+    const disabled = container.querySelector('[aria-disabled="true"][title="Tệp CV không còn trên máy chủ"]');
+    expect(disabled).not.toBeNull();
+  });
+
+  it('tệp còn: vẫn có link tải CV', async () => {
+    await render([{ ...shortlistedApp, cvFileUrl: '/uploads/cvs/con.pdf', cvFileMissing: false }]);
+
+    expect(container.querySelector('a[href="/uploads/cvs/con.pdf"]')).not.toBeNull();
+    expect(container.querySelector('[title="Tệp CV không còn trên máy chủ"]')).toBeNull();
+  });
+});

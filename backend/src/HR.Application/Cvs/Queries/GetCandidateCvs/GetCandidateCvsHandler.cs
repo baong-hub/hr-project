@@ -14,11 +14,13 @@ public class GetCandidateCvsHandler : IRequestHandler<GetCandidateCvsQuery, List
 {
     private readonly IApplicationDbContext _context;
     private readonly ICurrentUserService _currentUserService;
+    private readonly IStorageService _storage;
 
-    public GetCandidateCvsHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
+    public GetCandidateCvsHandler(IApplicationDbContext context, ICurrentUserService currentUserService, IStorageService storage)
     {
         _context = context;
         _currentUserService = currentUserService;
+        _storage = storage;
     }
 
     public async Task<List<CandidateCvDto>> Handle(GetCandidateCvsQuery request, CancellationToken cancellationToken)
@@ -52,7 +54,8 @@ public class GetCandidateCvsHandler : IRequestHandler<GetCandidateCvsQuery, List
             cv.FileSizeBytes,
             cv.CvType.ToString(),
             cv.CreatedAt,
-            cv.UpdatedAt
+            cv.UpdatedAt,
+            _storage.IsFileMissing(cv.FileUrl)
         )).ToList();
     }
 }

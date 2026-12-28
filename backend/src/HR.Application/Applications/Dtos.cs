@@ -24,7 +24,9 @@ public record ApplicationDto(
     List<string>? AiStrengths,
     List<string>? AiGaps,
     DateTime? AiEvaluatedAt,
-    List<ApplicationTimelineItemDto>? Timeline
+    List<ApplicationTimelineItemDto>? Timeline,
+    // Có CvFileUrl nhưng tệp CV không còn trên máy chủ
+    bool CvFileMissing = false
 );
 
 public record ApplicationTimelineItemDto(

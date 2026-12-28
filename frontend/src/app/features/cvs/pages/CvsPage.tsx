@@ -98,6 +98,7 @@ export const CvsPage: React.FC = () => {
             candidateEmail: c.email,
             cvTitle: c.defaultCvTitle,
             fileUrl: c.defaultCvUrl,
+            fileMissing: c.defaultCvFileMissing,
           })));
         }
       }
@@ -154,7 +155,7 @@ export const CvsPage: React.FC = () => {
           </div>
         }
         footer={
-          previewCv.fileUrl ? (
+          previewCv.fileUrl && !previewCv.fileMissing ? (
             <div className={styles.modalHeaderActions}>
               <a 
                 href={previewCv.fileUrl} 
@@ -180,7 +181,15 @@ export const CvsPage: React.FC = () => {
         }
       >
         <div className={styles.modalBody}>
-          {previewCv.fileUrl ? (
+          {previewCv.fileMissing ? (
+            <div className={styles.emptyPdfPreview} role="alert">
+              <FileText size={48} opacity={0.6} />
+              <p>Tệp CV không còn trên máy chủ.</p>
+              <span>{isEmployer
+                ? 'Tệp đính kèm của CV này đã bị mất nên không thể xem hoặc tải về. Bạn có thể liên hệ ứng viên để đề nghị tải lại CV.'
+                : 'Tệp đính kèm của CV này đã bị mất nên không thể xem hoặc tải về. Vui lòng tải lại CV.'}</span>
+            </div>
+          ) : previewCv.fileUrl ? (
             <iframe 
               src={`${previewCv.fileUrl}#toolbar=1&navpanes=0`} 
               title={previewCv.cvTitle || 'CV Preview'} 
@@ -844,6 +853,11 @@ export const CvsPage: React.FC = () => {
                                 <FileText size={16} className={styles.fileTextIcon} />
                                 <span>{cv.cvTitle}</span>
                               </button>
+                              {cv.fileMissing && (
+                                <span className={styles.fileMissingBadge} title="Tệp CV không còn trên máy chủ, vui lòng tải lại CV">
+                                  Mất tệp
+                                </span>
+                              )}
                               {isBuiltWithBuilder && (
                                 <span className={styles.mainBadgePill}>
                                   Builder
@@ -885,7 +899,11 @@ export const CvsPage: React.FC = () => {
                               >
                                 <Eye size={14} />
                               </button>
-                              <a href={cv.fileUrl} download className={styles.actionBtn} title={t('cvs.download_file', 'Tải file')}><Download size={14} /></a>
+                              {cv.fileMissing ? (
+                                <span className={`${styles.actionBtn} ${styles.actionBtnDisabled}`} aria-disabled="true" title="Tệp CV không còn trên máy chủ"><Download size={14} /></span>
+                              ) : (
+                                <a href={cv.fileUrl} download className={styles.actionBtn} title={t('cvs.download_file', 'Tải file')}><Download size={14} /></a>
+                              )}
                               <button className={`${styles.actionBtn} ${styles.actionBtnDanger}`} onClick={() => handleDelete(cv.id)} title={t('common.delete', 'Xóa')}><Trash2 size={14} /></button>
                             </div>
                           </td>
@@ -1048,7 +1066,7 @@ export const CvsPage: React.FC = () => {
                     <Eye size={14} />
                     <span>Xem nhanh</span>
                   </button>
-                  {cv.fileUrl && (
+                  {cv.fileUrl && !cv.fileMissing && (
                     <a href={cv.fileUrl} download className={`${styles.btnPrimary} ${styles.modalActionBtnSmall}`}>
                       <Download size={14} />
                       <span>Tải CV</span>

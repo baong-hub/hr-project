@@ -50,7 +50,7 @@ public class UnlockCandidateContactTests : IDisposable
         _currentUser.IsAdmin.Returns(isAdmin);
     }
 
-    private UnlockCandidateContactCommandHandler Handler => new(_context, _currentUser);
+    private UnlockCandidateContactCommandHandler Handler => new(_context, _currentUser, Substitute.For<IStorageService>());
 
     /// <summary>Công ty đã mở khoá <paramref name="count"/> ứng viên khác vào thời điểm <paramref name="at"/>.</summary>
     private void AddUnlocks(int count, DateTime at)

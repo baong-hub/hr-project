@@ -398,14 +398,24 @@ export const ApplicationsPage: React.FC = () => {
                       <div className={styles.cardFooter}>
                         <span className={styles.cardDate}>{app.appliedAt ? app.appliedAt.split('T')[0] : '—'}</span>
                         <div className={styles.cardActions}>
-                          <a 
-                            href={app.cvFileUrl} 
-                            download 
-                            className={styles.cardBtn} 
-                            title={`Tải CV: ${app.cvTitle}`}
-                          >
-                            <FileText size={12} />
-                          </a>
+                          {app.cvFileMissing ? (
+                            <span
+                              className={`${styles.cardBtn} ${styles.cardBtnDisabled}`}
+                              aria-disabled="true"
+                              title="Tệp CV không còn trên máy chủ"
+                            >
+                              <FileText size={12} />
+                            </span>
+                          ) : (
+                            <a 
+                              href={app.cvFileUrl} 
+                              download 
+                              className={styles.cardBtn} 
+                              title={`Tải CV: ${app.cvTitle}`}
+                            >
+                              <FileText size={12} />
+                            </a>
+                          )}
                           
                           {/* Shortlist & Chat: chỉ khi đơn còn chuyển tiến được sang SHORTLISTED (backend chặn đơn đã qua vòng / đã kết thúc) */}
                           {(stage.key === 'APPLIED' || stage.key === 'SCREENING') && (

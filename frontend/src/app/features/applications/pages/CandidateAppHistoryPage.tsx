@@ -150,14 +150,20 @@ export const CandidateAppHistoryPage: React.FC = () => {
                   </div>
                   <div className={styles.candidateJobMeta}>
                     <span>{t('applications.applied_at', { date: app.appliedAt ? app.appliedAt.split('T')[0] : '—', defaultValue: `Ngày nộp: ${app.appliedAt ? app.appliedAt.split('T')[0] : '—'}` })}</span>
-                    <a 
-                      href={app.cvFileUrl} 
-                      target="_blank" 
-                      rel="noopener noreferrer" 
-                      className={styles.btnSecondary}
-                    >
-                      {t('cvs.preview_online', 'Xem CV đã nộp')}
-                    </a>
+                    {app.cvFileMissing ? (
+                      <span className={styles.cvFileMissingText} role="alert">
+                        Tệp CV không còn trên máy chủ
+                      </span>
+                    ) : (
+                      <a 
+                        href={app.cvFileUrl} 
+                        target="_blank" 
+                        rel="noopener noreferrer" 
+                        className={styles.btnSecondary}
+                      >
+                        {t('cvs.preview_online', 'Xem CV đã nộp')}
+                      </a>
+                    )}
                     {!['HIRED', 'REJECTED', 'WITHDRAWN'].includes(app.status) && (
                       <button
                         type="button"

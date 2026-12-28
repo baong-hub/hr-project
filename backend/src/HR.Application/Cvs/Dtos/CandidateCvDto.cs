@@ -11,5 +11,7 @@ public record CandidateCvDto(
     long? FileSizeBytes,
     string CvType,
     DateTime CreatedAt,
-    DateTime UpdatedAt
+    DateTime UpdatedAt,
+    // Có FileUrl nhưng tệp không còn trên máy chủ → ứng viên cần tải lại CV
+    bool FileMissing = false
 );

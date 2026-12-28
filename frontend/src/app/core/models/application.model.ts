@@ -28,6 +28,8 @@ export interface ApplicationDto {
   aiEvaluatedAt?: string;
   viewedAt?: string;
   timeline?: ApplicationTimelineItemDto[];
+  /** true: tệp CV của đơn không còn trên máy chủ */
+  cvFileMissing?: boolean;
 }
 
 export type ApplicationStatus = 'APPLIED' | 'SCREENING' | 'SHORTLISTED' | 'INTERVIEW' | 'OFFER' | 'HIRED' | 'REJECTED' | 'WITHDRAWN';

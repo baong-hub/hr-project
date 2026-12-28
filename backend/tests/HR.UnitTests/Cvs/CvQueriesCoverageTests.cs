@@ -46,7 +46,7 @@ public class CvQueriesCoverageTests : IDisposable
     {
         LoginAs(0);
 
-        var act = () => new GetCandidateCvsHandler(_context, _currentUser).Handle(new GetCandidateCvsQuery(), CancellationToken.None);
+        var act = () => new GetCandidateCvsHandler(_context, _currentUser, Substitute.For<IStorageService>()).Handle(new GetCandidateCvsQuery(), CancellationToken.None);
 
         (await act.Should().ThrowAsync<ForbiddenException>()).Which.Code.Should().Be("UNAUTHORIZED");
     }
@@ -56,7 +56,7 @@ public class CvQueriesCoverageTests : IDisposable
     {
         LoginAs(5);
 
-        var result = await new GetCandidateCvsHandler(_context, _currentUser).Handle(new GetCandidateCvsQuery(), CancellationToken.None);
+        var result = await new GetCandidateCvsHandler(_context, _currentUser, Substitute.For<IStorageService>()).Handle(new GetCandidateCvsQuery(), CancellationToken.None);
 
         result.Should().BeEmpty();
     }
@@ -73,7 +73,7 @@ public class CvQueriesCoverageTests : IDisposable
         await _context.SaveChangesAsync();
         LoginAs(1);
 
-        var result = await new GetCandidateCvsHandler(_context, _currentUser).Handle(new GetCandidateCvsQuery(), CancellationToken.None);
+        var result = await new GetCandidateCvsHandler(_context, _currentUser, Substitute.For<IStorageService>()).Handle(new GetCandidateCvsQuery(), CancellationToken.None);
 
         result.Select(c => c.Id).Should().Equal(13, 12, 11);
         result[0].CvType.Should().Be("BUILDER");
@@ -175,7 +175,7 @@ public class CvQueriesCoverageTests : IDisposable
 
     // ===== SearchCandidates =====
 
-    private SearchCandidatesHandler SearchHandler => new(_context, _currentUser);
+    private SearchCandidatesHandler SearchHandler => new(_context, _currentUser, Substitute.For<IStorageService>());
 
     private Candidate AddCandidate(int id, string fullName, string? address = null, string? userFullName = null,
         string? objective = null, string? summary = null, string? skills = null,
@@ -513,7 +513,7 @@ public class CvQueriesCoverageTests : IDisposable
         await _context.SaveChangesAsync();
         LoginAs(1);
 
-        var result = await new GetCandidateCvsHandler(_context, _currentUser).Handle(new GetCandidateCvsQuery(), CancellationToken.None);
+        var result = await new GetCandidateCvsHandler(_context, _currentUser, Substitute.For<IStorageService>()).Handle(new GetCandidateCvsQuery(), CancellationToken.None);
 
         result.Select(c => c.Id).Should().Equal(11);
     }
@@ -529,7 +529,7 @@ public class CvQueriesCoverageTests : IDisposable
         await _context.SaveChangesAsync();
         LoginAs(999, isAdmin: true);
 
-        var result = await new SearchCandidatesHandler(_context, _currentUser).Handle(new SearchCandidatesQuery(Page: 5), CancellationToken.None);
+        var result = await new SearchCandidatesHandler(_context, _currentUser, Substitute.For<IStorageService>()).Handle(new SearchCandidatesQuery(Page: 5), CancellationToken.None);
 
         result.Items.Should().BeEmpty();
         result.Meta.Total.Should().Be(3);
@@ -545,7 +545,7 @@ public class CvQueriesCoverageTests : IDisposable
         await _context.SaveChangesAsync();
         LoginAs(999, isAdmin: true);
 
-        var result = await new SearchCandidatesHandler(_context, _currentUser).Handle(new SearchCandidatesQuery(), CancellationToken.None);
+        var result = await new SearchCandidatesHandler(_context, _currentUser, Substitute.For<IStorageService>()).Handle(new SearchCandidatesQuery(), CancellationToken.None);
 
         result.Items.Select(i => i.Id).Should().Equal(1);
         result.Meta.Total.Should().Be(1);

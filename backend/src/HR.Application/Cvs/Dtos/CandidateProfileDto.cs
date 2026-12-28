@@ -22,5 +22,7 @@ public record CandidateProfileDto(
     string? Email = null,
     string? PhoneNumber = null,
     // NTD đã mở khóa (hoặc ứng viên đã ứng tuyển vào công ty): được xem email, SĐT, CV
-    bool IsContactUnlocked = true
+    bool IsContactUnlocked = true,
+    // Có DefaultCvUrl nhưng tệp CV không còn trên máy chủ → giao diện báo lỗi thay vì mở link 404
+    bool DefaultCvFileMissing = false
 );

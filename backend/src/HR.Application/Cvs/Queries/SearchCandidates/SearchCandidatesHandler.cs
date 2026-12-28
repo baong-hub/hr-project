@@ -20,11 +20,13 @@ public class SearchCandidatesHandler : IRequestHandler<SearchCandidatesQuery, Pa
 {
     private readonly IApplicationDbContext _context;
     private readonly ICurrentUserService _currentUserService;
+    private readonly IStorageService _storage;
 
-    public SearchCandidatesHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
+    public SearchCandidatesHandler(IApplicationDbContext context, ICurrentUserService currentUserService, IStorageService storage)
     {
         _context = context;
         _currentUserService = currentUserService;
+        _storage = storage;
     }
 
     public async Task<PagedResult<CandidateProfileDto>> Handle(SearchCandidatesQuery request, CancellationToken cancellationToken)
@@ -154,6 +156,7 @@ public class SearchCandidatesHandler : IRequestHandler<SearchCandidatesQuery, Pa
                 }
 
                 var unlocked = unlockedIds == null || unlockedIds.Contains(c.Id);
+                var cvUrl = unlocked ? defaultCv?.FileUrl : null;
                 return new CandidateProfileDto(
                     c.Id,
                     string.IsNullOrWhiteSpace(c.FullName) ? (c.User?.FullName ?? "Ứng viên") : c.FullName,
@@ -168,11 +171,12 @@ public class SearchCandidatesHandler : IRequestHandler<SearchCandidatesQuery, Pa
                     latestExp?.CompanyName,
                     totalYears,
                     c.User?.Address,
-                    unlocked ? defaultCv?.FileUrl : null,
+                    cvUrl,
                     defaultCv?.CvTitle,
                     unlocked ? c.User?.Email : null,
                     unlocked ? (c.User?.PhoneNumber ?? c.User?.Phone) : null,
-                    unlocked
+                    unlocked,
+                    _storage.IsFileMissing(cvUrl)
                 );
             })
             .ToList();

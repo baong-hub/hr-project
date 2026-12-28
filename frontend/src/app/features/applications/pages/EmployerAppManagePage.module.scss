@@ -912,6 +912,31 @@
   border: 1px solid var(--color-border-default);
 }
 
+.actionBtnDisabled,
+.actionBtnDisabled:hover {
+  opacity: 0.4;
+  cursor: not-allowed;
+  background-color: var(--color-bg-card);
+  border-color: var(--color-border-default);
+  color: var(--color-text-secondary);
+}
+
+.cvFileMissingText {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-danger);
+}
+
+.cvFileMissingBox {
+  padding: 16px;
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-lg);
+  background: var(--color-danger-subtle);
+  color: var(--color-danger);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .pdfContainer {
   flex: 1;
   border: 1px solid var(--color-border-default);

@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HR.Application.Applications;
 
-public class GetApplicationsQueryHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
+public class GetApplicationsQueryHandler(IApplicationDbContext context, ICurrentUserService currentUserService, IStorageService storage)
     : IRequestHandler<GetApplicationsQuery, List<ApplicationDto>>
 {
     public async Task<List<ApplicationDto>> Handle(GetApplicationsQuery request, CancellationToken cancellationToken)
@@ -119,7 +119,8 @@ public class GetApplicationsQueryHandler(IApplicationDbContext context, ICurrent
                 strengths,
                 gaps,
                 a.AiEvaluatedAt,
-                timeline
+                timeline,
+                storage.IsFileMissing(a.CandidateCv?.FileUrl)
             );
         }).ToList();
 
@@ -229,7 +230,7 @@ public class GetApplicationsQueryHandler(IApplicationDbContext context, ICurrent
     }
 }
 
-public class GetApplicationByIdQueryHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
+public class GetApplicationByIdQueryHandler(IApplicationDbContext context, ICurrentUserService currentUserService, IStorageService storage)
     : IRequestHandler<GetApplicationByIdQuery, ApplicationDto?>
 {
     public async Task<ApplicationDto?> Handle(GetApplicationByIdQuery request, CancellationToken cancellationToken)
@@ -272,7 +273,8 @@ public class GetApplicationByIdQueryHandler(IApplicationDbContext context, ICurr
             strengths,
             gaps,
             a.AiEvaluatedAt,
-            timeline
+            timeline,
+            storage.IsFileMissing(a.CandidateCv?.FileUrl)
         );
     }
 }

@@ -377,6 +377,11 @@ export const CandidateCvPage: React.FC = () => {
                 <p className={styles.cvCardDate}>
                   Tải lên: {formatDate(cv.createdAt)}
                 </p>
+                {cv.fileMissing && (
+                  <p className={styles.cvFileMissing} role="alert">
+                    Tệp CV không còn trên máy chủ, vui lòng tải lại CV.
+                  </p>
+                )}
               </div>
 
               {/* Action Buttons inside Card */}
@@ -400,7 +405,7 @@ export const CandidateCvPage: React.FC = () => {
                   )}
 
                   {/* View File Button */}
-                  {cv.fileUrl && (
+                  {cv.fileUrl && !cv.fileMissing && (
                     <a 
                       href={`${cv.fileUrl}`} 
                       target="_blank" 

@@ -120,7 +120,7 @@ public class ApplicationQueriesCoverageTests : IDisposable
     private Task<List<ApplicationDto>> GetList(int userId, int? jobId = null, string? keyword = null, string? status = null)
     {
         _currentUser.UserId.Returns(userId);
-        var handler = new GetApplicationsQueryHandler(_context, _currentUser);
+        var handler = new GetApplicationsQueryHandler(_context, _currentUser, Substitute.For<IStorageService>());
         return handler.Handle(new GetApplicationsQuery(jobId, keyword, status), CancellationToken.None);
     }
 
@@ -283,13 +283,41 @@ public class ApplicationQueriesCoverageTests : IDisposable
         app2.Timeline!.Last().Stage.Should().Be("REJECTED");
     }
 
+    [Fact]
+    public async Task GetApplications_TepCvMat_BaoCvFileMissing()
+    {
+        var storage = Substitute.For<IStorageService>();
+        storage.FileExists("cv-a.pdf").Returns(false);
+        _currentUser.UserId.Returns(AdminUserId);
+
+        var result = await new GetApplicationsQueryHandler(_context, _currentUser, storage)
+            .Handle(new GetApplicationsQuery(null, null, null), CancellationToken.None);
+
+        result.Single(a => a.Id == 1).CvFileMissing.Should().BeTrue();   // có đường dẫn nhưng tệp không còn
+        result.Single(a => a.Id == 2).CvFileMissing.Should().BeFalse();  // CV không có tệp: không phải "mất tệp"
+    }
+
+    [Fact]
+    public async Task GetApplicationById_TepCvCon_KhongBaoMat()
+    {
+        var storage = Substitute.For<IStorageService>();
+        storage.FileExists("cv-a.pdf").Returns(true);
+        _currentUser.UserId.Returns(AdminUserId);
+        _currentUser.IsAdmin.Returns(true);
+
+        var result = await new GetApplicationByIdQueryHandler(_context, _currentUser, storage)
+            .Handle(new GetApplicationByIdQuery(1), CancellationToken.None);
+
+        result!.CvFileMissing.Should().BeFalse();
+    }
+
     // ===================== GetApplicationByIdQueryHandler =====================
 
     private Task<ApplicationDto?> GetById(int id, int userId, bool isAdmin = false)
     {
         _currentUser.UserId.Returns(userId);
         _currentUser.IsAdmin.Returns(isAdmin);
-        var handler = new GetApplicationByIdQueryHandler(_context, _currentUser);
+        var handler = new GetApplicationByIdQueryHandler(_context, _currentUser, Substitute.For<IStorageService>());
         return handler.Handle(new GetApplicationByIdQuery(id), CancellationToken.None);
     }
 

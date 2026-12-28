@@ -104,7 +104,7 @@ public class PlanLimitsAndWithdrawTests : IDisposable
     {
         AddCandidate(201);
         await _context.SaveChangesAsync();
-        var handler = new UnlockCandidateContactCommandHandler(_context, _currentUser);
+        var handler = new UnlockCandidateContactCommandHandler(_context, _currentUser, Substitute.For<IStorageService>());
 
         var first = await handler.Handle(new UnlockCandidateContactCommand(201), CancellationToken.None);
         var second = await handler.Handle(new UnlockCandidateContactCommand(201), CancellationToken.None);
@@ -127,7 +127,7 @@ public class PlanLimitsAndWithdrawTests : IDisposable
         AddCandidate(400);
         await _context.SaveChangesAsync();
 
-        var act = () => new UnlockCandidateContactCommandHandler(_context, _currentUser)
+        var act = () => new UnlockCandidateContactCommandHandler(_context, _currentUser, Substitute.For<IStorageService>())
             .Handle(new UnlockCandidateContactCommand(400), CancellationToken.None);
 
         (await act.Should().ThrowAsync<ForbiddenException>()).Which.Code.Should().Be("PLAN_CV_VIEW_LIMIT_REACHED");
@@ -139,7 +139,7 @@ public class PlanLimitsAndWithdrawTests : IDisposable
         AddCandidate(500, CandidateVisibilityStatus.PRIVATE);
         await _context.SaveChangesAsync();
 
-        var act = () => new UnlockCandidateContactCommandHandler(_context, _currentUser)
+        var act = () => new UnlockCandidateContactCommandHandler(_context, _currentUser, Substitute.For<IStorageService>())
             .Handle(new UnlockCandidateContactCommand(500), CancellationToken.None);
 
         await act.Should().ThrowAsync<NotFoundException>();

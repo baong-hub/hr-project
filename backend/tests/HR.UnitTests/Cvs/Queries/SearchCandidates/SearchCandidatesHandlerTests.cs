@@ -28,7 +28,7 @@ public class SearchCandidatesHandlerTests : IDisposable
 
         _context = new ApplicationDbContext(options);
         _currentUser = Substitute.For<ICurrentUserService>();
-        _handler = new SearchCandidatesHandler(_context, _currentUser);
+        _handler = new SearchCandidatesHandler(_context, _currentUser, Substitute.For<IStorageService>());
     }
 
     public void Dispose()

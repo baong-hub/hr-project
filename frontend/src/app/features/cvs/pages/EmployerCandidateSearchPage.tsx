@@ -90,7 +90,7 @@ export const EmployerCandidateSearchPage: React.FC = () => {
         const c = res.data;
         const patch = (p: CandidateProfileDto): CandidateProfileDto =>
           p.id === candidateId
-            ? { ...p, email: c.email, phoneNumber: c.phoneNumber, defaultCvUrl: c.defaultCvUrl, defaultCvTitle: c.defaultCvTitle, isContactUnlocked: true }
+            ? { ...p, email: c.email, phoneNumber: c.phoneNumber, defaultCvUrl: c.defaultCvUrl, defaultCvTitle: c.defaultCvTitle, defaultCvFileMissing: c.defaultCvFileMissing, isContactUnlocked: true }
             : p;
         setCandidates((prev) => prev.map(patch));
         setSelectedCandidateDetail((prev) => (prev ? patch(prev) : prev));
@@ -738,6 +738,12 @@ export const EmployerCandidateSearchPage: React.FC = () => {
                     {unlockingId === selectedCandidateDetail.id ? 'Đang mở khóa...' : 'Mở khóa liên hệ & CV'}
                   </button>
                 </div>
+              </div>
+            ) : selectedCandidateDetail.defaultCvUrl && selectedCandidateDetail.defaultCvFileMissing ? (
+              <div className={styles.noCvFallback} role="alert">
+                <strong>Tệp CV không còn trên máy chủ.</strong>{' '}
+                CV &quot;{selectedCandidateDetail.defaultCvTitle || 'CV chính'}&quot; vẫn được ghi nhận nhưng tệp đính kèm đã bị mất nên không thể mở xem.
+                Bạn có thể liên hệ ứng viên để đề nghị tải lại CV.
               </div>
             ) : selectedCandidateDetail.defaultCvUrl ? (
               <div className={styles.cvAttachedCard}>

@@ -523,15 +523,26 @@ export const EmployerAppManagePage: React.FC = () => {
             )}
           </button>
           
-          <a 
-            href={row.cvFileUrl} 
-            download 
-            onClick={(e) => e.stopPropagation()}
-            className={`${styles.actionBtn} ${styles.actionBtnDownload}`}
-            title="Tải CV"
-          >
-            <Download size={14} />
-          </a>
+          {row.cvFileMissing ? (
+            <span
+              onClick={(e) => e.stopPropagation()}
+              className={`${styles.actionBtn} ${styles.actionBtnDisabled}`}
+              aria-disabled="true"
+              title="Tệp CV không còn trên máy chủ"
+            >
+              <Download size={14} />
+            </span>
+          ) : (
+            <a 
+              href={row.cvFileUrl} 
+              download 
+              onClick={(e) => e.stopPropagation()}
+              className={`${styles.actionBtn} ${styles.actionBtnDownload}`}
+              title="Tải CV"
+            >
+              <Download size={14} />
+            </a>
+          )}
 
           {activeStatusEditId === row.id && (
             <div className={styles.statusSelectPopover} onClick={(e) => e.stopPropagation()}>
@@ -596,7 +607,11 @@ export const EmployerAppManagePage: React.FC = () => {
       header: 'CV đính kèm',
       width: '160px',
       align: 'center',
-      render: (row) => (
+      render: (row) => row.cvFileMissing ? (
+        <span className={styles.cvFileMissingText} title="Tệp CV không còn trên máy chủ, ứng viên cần tải lại CV">
+          Tệp CV đã mất
+        </span>
+      ) : (
         <a 
           href={row.cvFileUrl} 
           target="_blank" 
@@ -1203,13 +1218,19 @@ export const EmployerAppManagePage: React.FC = () => {
                 <span className={styles.filterLabel}>
                   Bản CV trực tuyến:
                 </span>
-                <div className={styles.pdfContainer}>
-                  <iframe 
-                    src={`${selectedApp.cvFileUrl}#toolbar=0`} 
-                    title="PDF Viewer" 
-                    className={styles.pdfFrame} 
-                  />
-                </div>
+                {selectedApp.cvFileMissing ? (
+                  <div className={styles.cvFileMissingBox} role="alert">
+                    Tệp CV không còn trên máy chủ nên không thể xem trực tuyến. Bạn có thể liên hệ ứng viên để đề nghị tải lại CV.
+                  </div>
+                ) : (
+                  <div className={styles.pdfContainer}>
+                    <iframe 
+                      src={`${selectedApp.cvFileUrl}#toolbar=0`} 
+                      title="PDF Viewer" 
+                      className={styles.pdfFrame} 
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>

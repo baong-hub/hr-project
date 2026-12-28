@@ -3,6 +3,8 @@ export interface CandidateCvDto {
   candidateId: number;
   cvTitle: string;
   fileUrl?: string;
+  /** true: có đường dẫn nhưng tệp không còn trên máy chủ (không mở được) */
+  fileMissing?: boolean;
   isDefault: boolean;
   fileSizeBytes?: number;
   cvType: string;
@@ -30,6 +32,8 @@ export interface CandidateProfileDto {
   phoneNumber?: string;
   /** false: thông tin liên hệ + CV đang ẩn, cần mở khóa (trừ lượt xem hồ sơ theo gói) */
   isContactUnlocked?: boolean;
+  /** true: CV mặc định có đường dẫn nhưng tệp không còn trên máy chủ */
+  defaultCvFileMissing?: boolean;
 }
 
 export interface CandidateContactDto {
@@ -38,6 +42,7 @@ export interface CandidateContactDto {
   phoneNumber?: string;
   defaultCvUrl?: string;
   defaultCvTitle?: string;
+  defaultCvFileMissing?: boolean;
   chargedThisTime: boolean;
   usedThisMonth: number;
   monthlyLimit: number;

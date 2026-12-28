@@ -19,9 +19,10 @@ public record CandidateContactDto(
     string? DefaultCvTitle,
     bool ChargedThisTime,
     int UsedThisMonth,
-    int MonthlyLimit);
+    int MonthlyLimit,
+    bool DefaultCvFileMissing = false);
 
-public class UnlockCandidateContactCommandHandler(IApplicationDbContext context, ICurrentUserService currentUserService)
+public class UnlockCandidateContactCommandHandler(IApplicationDbContext context, ICurrentUserService currentUserService, IStorageService storage)
     : IRequestHandler<UnlockCandidateContactCommand, CandidateContactDto>
 {
     public async Task<CandidateContactDto> Handle(UnlockCandidateContactCommand request, CancellationToken cancellationToken)
@@ -89,6 +90,7 @@ public class UnlockCandidateContactCommandHandler(IApplicationDbContext context,
             defaultCv?.CvTitle,
             charged,
             used,
-            limit);
+            limit,
+            storage.IsFileMissing(defaultCv?.FileUrl));
     }
 }
