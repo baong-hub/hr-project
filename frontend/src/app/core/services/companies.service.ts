@@ -22,7 +22,7 @@ export const companiesService = {
   followCompany: (id: number): Promise<AxiosResponse<ApiResponse<FollowResultDto>>> =>
     api.post(`/companies/${id}/follow`),
 
-  verifyCompany: (id: number, action: 'REQUEST' | 'APPROVE' | 'REJECT', taxCode?: string): Promise<AxiosResponse<ApiResponse<CompanyDto>>> =>
+  verifyCompany: (id: number, action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE', taxCode?: string): Promise<AxiosResponse<ApiResponse<CompanyDto>>> =>
     api.post(`/companies/${id}/verify`, { action, taxCode }),
 
   // Đội tuyển dụng của doanh nghiệp (số tài khoản giới hạn theo gói dịch vụ)

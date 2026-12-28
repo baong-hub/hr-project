@@ -1222,7 +1222,11 @@ export const EmployerAppManagePage: React.FC = () => {
           app={schedulingApp}
           onClose={() => setSchedulingApp(null)}
           onSuccess={(appId, newStatus) => {
-            handleUpdateStatus(appId, newStatus);
+            // Backend đã chuyển đơn sang INTERVIEW khi tạo lịch: chỉ cập nhật giao diện, không PATCH lại
+            setApplications(prev => prev.map(a => a.id === appId ? { ...a, status: newStatus } : a));
+            if (selectedApp && selectedApp.id === appId) {
+              setSelectedApp(prev => prev ? { ...prev, status: newStatus } : null);
+            }
             fetchApplications();
           }}
         />

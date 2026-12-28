@@ -194,9 +194,9 @@ export const ApplicationsPage: React.FC = () => {
         notes: interviewForm.notes
       });
 
-      // Tự động chuyển ứng viên sang cột INTERVIEW
-      await applicationsService.updateApplicationStatus(schedulingApp.id, { status: 'INTERVIEW' });
-      
+      // Backend (ScheduleInterview) đã tự chuyển đơn sang INTERVIEW: không PATCH lại trạng thái đơn
+      // (gọi thêm sẽ lỗi khi đơn đã ở INTERVIEW, ví dụ lên lịch vòng 2, dù lịch đã tạo thành công).
+
       toast.success('Lên lịch phỏng vấn và gửi thông báo thành công!');
       setShowInterviewModal(false);
       fetchApplications(selectedJobId ? Number(selectedJobId) : undefined);
