@@ -106,6 +106,11 @@ Khoảng trống: tầng HTTP của 4/6 endpoint; nộp đơn đồng thời (BU
 | `APP-UT-014` | `SubmitApplication_TinCoDeThiTuMoiKhiNop_GuiLenhMoiLamBai` | Đề `IsActive`, `AutoInviteOnApply = true` | `IMediator.Send(InviteCandidateTestCommand(appId))` đúng 1 lần | [BR-10] | ✅ (A) |
 | `APP-UT-015` | `SubmitApplication_MoiLamBaiBiLoi_VanNopDonThanhCong` | `IMediator.Send` ném exception | Vẫn trả thành công, đơn đã lưu | [BR-10] | ✅ (A) |
 | `APP-UT-016` | `Submit_DeThiTatHoacKhongTuMoi_KhongGuiLenhMoi` | [Theory] đề `IsActive = false` / `AutoInviteOnApply = false` | `IMediator` không nhận lệnh nào; đơn vẫn tạo | [BR-10] | ✅ `HR.UnitTests/Applications/ApplicationCommandsCoverageTests.cs::Submit_DeThiTatHoacKhongTuMoi_KhongGuiLenhMoi` |
+| `APP-UT-096` | `HR.UnitTests/Applications/SubmitApplicationNotificationTests.cs::Submit_HopLe_BaoNtdDangTinKemTenUngVienVaViTri` | Ứng viên "Lê Thị Cúc" nộp tin "Backend .NET" của NTD user 200 | `INotificationSender` gọi đúng 1 lần cho user 200: tiêu đề "Hồ sơ ứng tuyển mới", nội dung có tên ứng viên và vị trí, loại `APPLICATION_STATUS`, link `/employer/applications` | BUG-APP-03 | ✅ |
+| `APP-UT-097` | `HR.UnitTests/Applications/SubmitApplicationNotificationTests.cs::Submit_HoSoUngVienChuaCoTen_DungTenTaiKhoan` | Hồ sơ ứng viên `FullName` rỗng | Nội dung thông báo bắt đầu bằng họ tên tài khoản | BUG-APP-03 | ✅ |
+| `APP-UT-098` | `HR.UnitTests/Applications/SubmitApplicationNotificationTests.cs::Submit_TinKhongConNtd_VanNopDuocVaKhongGuiThongBao` | Tin trỏ tới employer không tồn tại | Nộp thành công, 1 đơn; không gửi thông báo | BUG-APP-03 | ✅ |
+| `APP-UT-099` | `HR.UnitTests/Applications/SubmitApplicationNotificationTests.cs::Submit_GuiThongBaoLoi_VanTaoDonThanhCong` | `INotificationSender` ném lỗi | Vẫn trả thành công, đơn `APPLIED` đã lưu | BUG-APP-03 | ✅ |
+| `APP-UT-100` | `HR.UnitTests/Applications/SubmitApplicationNotificationTests.cs::Submit_NopTrung_KhongGuiThongBaoLanHai` | Nộp 2 lần cùng tin | Lần 2 `ConflictException`; tổng cộng chỉ 1 thông báo | [BR-01], BUG-APP-03 | ✅ |
 
 ### 3.2 `SubmitApplicationValidator`
 
@@ -302,6 +307,7 @@ Khoảng trống: tầng HTTP của 4/6 endpoint; nộp đơn đồng thời (BU
 | `APP-IT-015` | Tin không tồn tại — `Post_TinKhongTonTai_TraVe404` | jobId = 99999 | `404 JOB_NOT_FOUND` | [BR-02] | ✅ `HR.IntegrationTests/Applications/ApplicationsEndpointsIntegrationTests.cs::Post_TinKhongTonTai_TraVe404` |
 | `APP-IT-016` | CV của người khác — `Post_CvCuaNguoiKhac_TraVe404` | candidateCvId thuộc ứng viên D | `404 CV_NOT_FOUND`; không tạo đơn | [BR-03] | ✅ `HR.IntegrationTests/Applications/ApplicationsEndpointsIntegrationTests.cs::Post_CvCuaNguoiKhac_TraVe404` |
 | `APP-IT-017` | Validation — `Post_DuLieuKhongHopLe_TraVe400` | `jobId = 0`, coverLetter 3001 ký tự | `400 VALIDATION_FAILED`, `details[]` có `JobId`, `CoverLetter` | — | ✅ `HR.IntegrationTests/Applications/ApplicationsEndpointsIntegrationTests.cs::Post_DuLieuKhongHopLe_TraVe400` |
+| `APP-IT-039` | Nộp đơn báo NTD | Ứng viên POST đơn hợp lệ | 201; bảng `notifications` có đúng 1 bản ghi cho NTD đăng tin: "Hồ sơ ứng tuyển mới", có tên ứng viên + vị trí, `redirect_url = /employer/applications` | BUG-APP-03 | ✅ `HR.IntegrationTests/Common/BusinessFlowFixesIntegrationTests.cs::UngVienNopHoSo_NtdNhanThongBao` |
 
 ### 4.4 `PATCH /api/v1/applications/{id}/status` — permission `job:manage` [EP-04]
 
@@ -365,6 +371,8 @@ Khoảng trống: tầng HTTP của 4/6 endpoint; nộp đơn đồng thời (BU
 |----|-----------|-----------|---------|----|
 | `APP-FE-010` | `CandidateAppHistoryPage` | `CandidateAppHistoryPage_DonTrangThaiCuoi_AnNutRutHoSo` | Đơn `HIRED`/`REJECTED`/`WITHDRAWN` không có nút "Rút hồ sơ"; đơn khác có; bấm → gọi `withdraw` và tải lại danh sách | 🚫 Trang UI phụ thuộc router/context, dự án chưa có @testing-library — kiểm bằng E2E |
 | `APP-FE-011` | `EmployerAppManagePage` | `EmployerAppManagePage_DoiTrangThaiBiTuChoi_HienThongBaoLoi` | API trả `400 APPLICATION_INVALID_STATUS_TRANSITION` → hiện thông báo lỗi, cột/trạng thái trên UI không đổi | 🚫 Trang UI phụ thuộc router/context, dự án chưa có @testing-library — kiểm bằng E2E |
+| `APP-FE-012` | `ApplicationsPage` (Kanban) | Lên lịch phỏng vấn thành công | Chỉ gọi `interviewsService.createInterview` 1 lần (applicationId đúng), KHÔNG gọi `applicationsService.updateApplicationStatus`; toast thành công; tải lại danh sách | ✅ `app/features/applications/pages/ApplicationsPage.spec.tsx::tạo lịch thành công: không PATCH trạng thái đơn lần hai` |
+| `APP-FE-013` | `ApplicationsPage` (Kanban) | Lên lịch phỏng vấn thất bại | Toast "Lỗi khi lưu lịch phỏng vấn."; không gọi `updateApplicationStatus` | ✅ `app/features/applications/pages/ApplicationsPage.spec.tsx::tạo lịch thất bại: báo lỗi và cũng không PATCH trạng thái đơn` |
 
 ---
 
@@ -434,6 +442,14 @@ Tài khoản dev (seed mục 7): NTD `hr.a@test.local` (công ty A, gói PRO), N
 
 ---
 
+### APP-E2E-13 Thông báo hồ sơ mới và lên lịch phỏng vấn vòng 2 [BUG-APP-03, BUG-APP-04]
+
+- [ ] NTD mở chuông thông báo; ứng viên nộp hồ sơ vào tin của NTD
+- [ ] NTD lên lịch phỏng vấn vòng 1 cho đơn SHORTLISTED từ Kanban, rồi lên lịch vòng 2 từ trang quản lý hồ sơ
+- [ ] Mở DevTools > Network khi lên lịch
+
+**Kỳ vọng**: chuông NTD hiện "Hồ sơ ứng tuyển mới" ngay (SignalR); mỗi lần lên lịch chỉ có 1 request `POST /interviews`, không có `PATCH /applications/{id}/status`; lên lịch vòng 2 báo thành công.
+
 ## 7. Test Data Seed
 
 | Entity | Record |
@@ -469,7 +485,7 @@ Module coi là **Done** khi:
 ## 9. Open Questions
 
 - [ ] **03-api-contract lệch code**: 03 ghi trạng thái `SUBMITTED, REVIEWING, SHORTLISTED, ACCEPTED, REJECTED` và trạng thái cuối `ACCEPTED/REJECTED`; code dùng 8 trạng thái thật (mục đầu file), trạng thái cuối `HIRED/REJECTED` (`APPLICATION_STATUS_FINAL`) và `WITHDRAWN` (bị chặn bằng `APPLICATION_INVALID_STATUS_TRANSITION`). 03 thiếu `POST /{id}/withdraw`, `POST /{id}/evaluate-ai`, quyền `applications:view`, và mã `JOB_NOT_FOUND`, `CV_NOT_FOUND`, `APPLICATION_INVALID_STATUS_TRANSITION`, `PLAN_AI_NOT_INCLUDED`. Đánh số BR ở 03 (BR-03 = trạng thái cuối) khác 01 (BR-03 = phải có CV). → Cập nhật 03 theo code.
-- [ ] **Thông báo cho HR khi có đơn mới** (01-spec US-01 "gửi thông báo SignalR / Email cho HR"): `SubmitApplicationHandler` không gửi gì cho NTD. Bổ sung hay sửa spec?
+- [x] **Thông báo cho HR khi có đơn mới** (01-spec US-01 "gửi thông báo SignalR / Email cho HR"): `SubmitApplicationHandler` không gửi gì cho NTD. Bổ sung hay sửa spec? → **Đã xử lý 2026-12-28 (BUG-APP-03): NTD nhận thông báo in-app "Hồ sơ ứng tuyển mới" (chưa gửi email).**
 - [ ] **Lịch sử trạng thái** (01-spec BR-05 "ghi log lịch sử trạng thái kèm thời gian và người thực hiện"): code chỉ ghi đè `UpdatedAt`/`UpdatedBy` (và `ActivityLogBehavior` nếu bật cho command này); không có bảng lịch sử, timeline không có thời điểm từng bước ngoài APPLIED/SCREENING. Có cần bảng `application_status_histories`?
 - [ ] **Nhận diện Admin trong danh sách**: `GetApplicationsQueryHandler` (`QueryHandlers.cs:32`) nhận diện bằng vai trò "Super Admin" hoặc `Username == "admin"` thay vì `ICurrentUserService.IsAdmin` (cùng loại BUG ở JOB/RPT). Hệ quả: Admin có `IsAdmin` nhưng vai trò khác "Super Admin" thấy danh sách rỗng, trong khi xem chi tiết/đổi trạng thái lại được phép. Nếu chốt là lỗi → thêm `BUG-APP-02` + ca unit `GetApplications_IsAdminKhongPhaiSuperAdmin_ThayTatCa`.
 - [ ] **NTD đặt trạng thái `WITHDRAWN` qua PATCH status**: `ApplicationStatusRules.CanTransition` cho phép mọi trạng thái chưa cuối → `WITHDRAWN`, nên NTD "rút hồ sơ thay ứng viên" mà không huỷ lịch/offer như luồng `withdraw`. Có chặn (400) không?
@@ -499,6 +515,8 @@ Module coi là **Done** khi:
 | Mã | Mức độ | Vị trí (file:dòng) | Kịch bản tái hiện | Hành vi đúng / Cách sửa | Test case | Trạng thái |
 |----|--------|--------------------|-------------------|--------------------------|-----------|------------|
 | `BUG-APP-01` | Trung bình | `Applications/Commands/SubmitApplication/SubmitApplicationHandler.cs:67-87` (kiểm tra trùng rồi mới insert, không bắt `DbUpdateException`); tương tự đoạn tự tạo Candidate `:29-42` | Ứng viên bấm "Nộp hồ sơ" 2 lần gần như đồng thời (hoặc 2 request song song): cả hai qua bước `AnyAsync`, request thứ hai vi phạm unique index `uq_applications_candidate_job` → trả `500` (đo ngày 2026-12-17) | Request thứ hai trả `409 APPLICATION_ALREADY_SUBMITTED`, DB 1 đơn. Cách sửa: bọc `SaveChangesAsync` bắt `DbUpdateException` vi phạm unique (MySQL 1062) → ném `ConflictException("APPLICATION_ALREADY_SUBMITTED")`. Ghi chú: `ExceptionHandlingMiddleware` (~156) đã có ánh xạ `DuplicateKeyEntry` → `409 DUPLICATE_ENTRY`, nhưng vẫn ghi nhận 500 — cần xác minh exception có bị bọc lại (execution strategy `EnableRetryOnFailure`, pipeline behavior) trước khi tới middleware; dù vậy mã lỗi đúng nghiệp vụ là `APPLICATION_ALREADY_SUBMITTED` | `APP-UT-009`, `APP-IT-013`, `APP-E2E-02` | Đã sửa |
+| `BUG-APP-03` | Trung bình | `Applications/Commands/SubmitApplication/SubmitApplicationHandler.cs` | Ứng viên nộp hồ sơ, NTD đăng tin không nhận thông báo nào | Sau khi lưu đơn gửi thông báo "Hồ sơ ứng tuyển mới" cho user của employer đăng tin; lỗi gửi thông báo không làm hỏng việc nộp đơn | `APP-UT-096`…`100`, `APP-IT-039`, `APP-E2E-13` | Đã sửa |
+| `BUG-APP-04` | Thấp | `frontend/src/app/features/applications/pages/ApplicationsPage.tsx` (`handleScheduleInterview`), `EmployerAppManagePage.tsx` (`onSuccess` của `ScheduleInterviewModal`) | Sau `POST /interviews` (backend đã tự chuyển đơn sang INTERVIEW) giao diện gọi thêm `PATCH /applications/{id}/status` INTERVIEW; với đơn đã ở INTERVIEW (lên lịch vòng 2) PATCH bị từ chối → báo "Lỗi khi lưu lịch phỏng vấn" dù lịch đã tạo | Bỏ lời gọi PATCH thừa; chỉ cập nhật giao diện và tải lại danh sách | `APP-FE-012`, `APP-FE-013`, `APP-E2E-13` | Đã sửa |
 
 ---
 

@@ -126,6 +126,14 @@ Khoảng trống chính: line đã 100% ở tầng Application nhưng thiếu ca
 | `COMP-UT-027` | `VerifyCompany_NtdGuiActionKhongHopLe_NemForbidden` | NTD thuộc công ty gửi `"FOO"` | `ForbiddenException` `COMPANY_VERIFY_FORBIDDEN` | [BR-08] | ✅ `HR.UnitTests/Companies/CompanyHandlersCoverageTests.cs::VerifyCompany_NtdGuiActionKhongHopLe_NemForbidden` |
 | `COMP-UT-028` | `VerifyCompany_AdminGuiYeuCauThayNtd_ChuyenChoDuyet` | Admin gửi `REQUEST` cho công ty bất kỳ | Status `PENDING_VERIFICATION` (Admin không cần thuộc công ty) | [BR-08] | ✅ `HR.UnitTests/Companies/CompanyHandlersCoverageTests.cs::VerifyCompany_AdminGuiYeuCauThayNtd_ChuyenChoDuyet` |
 | `COMP-UT-029` | `VerifyCompany_TraVeSoNguoiTheoDoiVaIsFollowingFalse` | Công ty có 3 lượt theo dõi, Admin duyệt | DTO `FollowersCount = 3`, `IsFollowing = false` | [BR-07] | ✅ `HR.UnitTests/Companies/CompanyHandlersCoverageTests.cs::VerifyCompany_TraVeSoNguoiTheoDoiVaIsFollowingFalse` |
+| `COMP-UT-078` | `HR.UnitTests/Companies/CompanyVerificationLifecycleTests.cs::AdminXacMinh_KichHoatNtdChoDuyetCuaCongTyDo` | [Theory] Admin `APPROVE`, `VERIFY`; công ty có NTD `PENDING_APPROVAL`, NTD `ACTIVE`, NTD `BLOCKED`; công ty khác có NTD chờ duyệt | NTD chờ duyệt của công ty → `ACTIVE`; `BLOCKED` giữ nguyên; công ty khác vẫn `PENDING_APPROVAL` | [BR-08], BUG-COMP-04 | ✅ |
+| `COMP-UT-079` | `HR.UnitTests/Companies/CompanyVerificationLifecycleTests.cs::AdminTuChoi_NtdVanChoDuyet` | Admin `REJECT` | Công ty `REJECTED`; NTD vẫn `PENDING_APPROVAL` | BUG-COMP-04 | ✅ |
+| `COMP-UT-080` | `HR.UnitTests/Companies/CompanyVerificationLifecycleTests.cs::NtdGuiYeuCau_KhongTuKichHoatTaiKhoan` | NTD chủ gửi `REQUEST` | NTD vẫn `PENDING_APPROVAL` | BUG-COMP-04 | ✅ |
+| `COMP-UT-081` | `HR.UnitTests/Companies/CompanyVerificationLifecycleTests.cs::AdminKhoa_ChuyenSuspendedVaTamDungTinDangDang` | Admin `suspend` công ty VERIFIED có tin PUBLISHED, DRAFT, CLOSED; công ty khác có tin PUBLISHED | Công ty `SUSPENDED`, `IsVerified = false`; chỉ tin PUBLISHED của công ty → `PAUSED`; tin công ty khác không đổi | BUG-COMP-05 | ✅ |
+| `COMP-UT-082` | `HR.UnitTests/Companies/CompanyVerificationLifecycleTests.cs::NtdKhongDuocKhoaHoacMoKhoa` | [Theory] NTD gửi `SUSPEND`, `REACTIVATE` | 403 `COMPANY_VERIFY_FORBIDDEN`; trạng thái không đổi | BUG-COMP-05 | ✅ |
+| `COMP-UT-083` | `HR.UnitTests/Companies/CompanyVerificationLifecycleTests.cs::CongTyBiKhoa_NtdKhongTuGuiLaiYeuCauXacMinh` | Công ty `SUSPENDED`; NTD gửi `REQUEST` | 403 `COMPANY_SUSPENDED`; vẫn `SUSPENDED` | BUG-COMP-05 | ✅ |
+| `COMP-UT-084` | `HR.UnitTests/Companies/CompanyVerificationLifecycleTests.cs::AdminMoKhoa_VeVerifiedVaKichHoatNtdChoDuyet` | [Theory] Admin `REACTIVATE`, `UNSUSPEND` công ty `SUSPENDED` có tin PAUSED | Công ty `VERIFIED`, `IsVerified = true`; NTD chờ duyệt → `ACTIVE`; tin vẫn PAUSED (NTD tự bật lại) | BUG-COMP-05 | ✅ |
+| `COMP-UT-085` | `HR.UnitTests/Companies/CompanyVerificationLifecycleTests.cs::MoKhoaCongTyKhongBiKhoa_NemBadRequest` | [Theory] `REACTIVATE` công ty `VERIFIED`, `PENDING_VERIFICATION`, `REJECTED` | 400 `COMPANY_NOT_SUSPENDED`; trạng thái không đổi | BUG-COMP-05 | ✅ |
 
 ### 3.4 `FollowCompanyHandler`
 
@@ -273,6 +281,8 @@ Khoảng trống chính: line đã 100% ở tầng Application nhưng thiếu ca
 | `COMP-IT-024` | Ứng viên | Ứng viên gọi | `403` | — | ✅ `HR.IntegrationTests/Companies/CompaniesControllerIntegrationTests.cs::PostVerify_UngVien_Tra403` |
 | `COMP-IT-025` | Action không hợp lệ | Admin `{action:"FOO"}` | `400`, `COMPANY_VERIFY_INVALID_ACTION`; DB không đổi | [BR-08] | ✅ `HR.IntegrationTests/Companies/CompaniesControllerIntegrationTests.cs::Verify_AdminGuiActionKhongHopLe_TraVe400` |
 | `COMP-IT-026` | Không tồn tại | Admin verify id 99999 | `404`, `COMPANY_NOT_FOUND` | — | ✅ `HR.IntegrationTests/Companies/CompaniesControllerIntegrationTests.cs::PostVerify_KhongTonTai_Tra404` |
+| `COMP-IT-040` | Admin duyệt kích hoạt NTD chờ duyệt | NTD `PENDING_APPROVAL`, công ty `PENDING_VERIFICATION`; Admin POST `{action:"APPROVE"}` | 200; user NTD → `ACTIVE` | BUG-COMP-04 | ✅ `HR.IntegrationTests/Common/BusinessFlowFixesIntegrationTests.cs::AdminXacMinhDoanhNghiep_TaiKhoanNtdChoDuyetChuyenActive` |
+| `COMP-IT-041` | Admin khoá rồi mở khoá | Admin `SUSPEND` → NTD PATCH tin PUBLISHED → Admin `REACTIVATE` → NTD PATCH lại | `SUSPEND` 200, công ty `SUSPENDED`, tin `PAUSED`, công ty không có trong `GET /companies`; NTD bật lại tin 403; sau `REACTIVATE` NTD bật lại 200 | BUG-COMP-05 | ✅ `HR.IntegrationTests/Common/BusinessFlowFixesIntegrationTests.cs::AdminKhoaDoanhNghiep_TinTamDungVaNtdKhongBatLaiDuoc` |
 
 ### 4.6 `GET /api/v1/companies/my/team` — permission `company:update`
 
@@ -383,6 +393,15 @@ Tài khoản mẫu (mục 7): `admin@hr.test` (Super Admin), `owner@acme.test` (
 
 ---
 
+### COMP-E2E-10 Duyệt doanh nghiệp kích hoạt NTD, khoá / mở khoá [BR-08, BUG-COMP-04, BUG-COMP-05]
+
+- [ ] Đăng ký NTD mới (user `PENDING_APPROVAL`, badge "Chờ duyệt" ở quản lý người dùng)
+- [ ] NTD gửi yêu cầu xác minh; Admin gọi `POST /companies/{id}/verify` `{action:"APPROVE"}`
+- [ ] Admin gọi `{action:"SUSPEND"}`; NTD thử bật lại tin; mở trang danh sách công ty công khai
+- [ ] Admin gọi `{action:"REACTIVATE"}`; NTD bật lại tin
+
+**Kỳ vọng**: sau APPROVE tài khoản NTD hiển thị "Hoạt động"; sau SUSPEND tin đang đăng chuyển Tạm dừng, NTD không bật lại được (403), công ty biến khỏi danh sách công khai; sau REACTIVATE NTD bật lại tin được.
+
 ## 7. Test Data Seed
 
 | Entity | Record |
@@ -414,7 +433,7 @@ Tài khoản mẫu (mục 7): `admin@hr.test` (Super Admin), `owner@acme.test` (
 - [ ] **Ai được sửa hồ sơ / gửi xác minh?** 01-spec BR-01 chỉ cho OWNER/HR_MANAGER, code (`UpdateCompanyHandler.cs:53`, `VerifyCompanyCommand.cs:35`) cho mọi Employer của công ty (kể cả RECRUITER), trong khi quản lý đội chỉ OWNER/HR_MANAGER. Cần chốt; nếu theo spec thì thêm ca `UpdateCompany_RecruiterCapNhat_NemForbidden`, `VerifyCompany_RecruiterGuiYeuCau_NemForbidden`.
 - [ ] **Validator Logo/Banner là giả lập**: rule kiểm tra chuỗi `large_file` / đuôi `.zip` thay vì định dạng và dung lượng thật (spec BR-02: ảnh jpg/png/webp, logo ≤ 2MB, banner ≤ 5MB). Message `CV_FILE_TOO_LARGE` cho logo là mã lỗi của module CV. Cần chuyển kiểm tra sang endpoint upload ảnh và đổi message.
 - [ ] **Mã lỗi action không hợp lệ**: tài liệu đề xuất `COMPANY_VERIFY_INVALID_ACTION` (BadRequest) — chốt tên mã và đưa vào 03-api-contract.
-- [ ] **Spec US-05 có hành động SUSPEND, REJECT kèm lý do, email thông báo; US-04 có thông báo cho Admin** — code chưa hỗ trợ (không lưu lý do, không gửi thông báo, không có action SUSPEND). Bổ sung tính năng hay sửa spec?
+- [ ] **Spec US-05 có hành động SUSPEND, REJECT kèm lý do, email thông báo; US-04 có thông báo cho Admin** — code chưa hỗ trợ (không lưu lý do, không gửi thông báo, không có action SUSPEND). Bổ sung tính năng hay sửa spec? → **Đã xử lý một phần 2026-12-28 (BUG-COMP-05): có action Admin SUSPEND / REACTIVATE; lý do khoá, email và thông báo cho Admin vẫn chưa có.**
 - [ ] **Trang chi tiết công ty REJECTED/SUSPENDED** vẫn xem được qua `GET /companies/{id}` (danh sách thì ẩn). Có cần trả 404 cho khách không?
 - [ ] **Theo dõi công ty → thông báo khi có tin mới** (01-spec US-03) chưa có trong code module này; xác nhận thuộc module Notifications.
 - [ ] Email lời mời gửi kiểu "fire-and-forget" (`_ = SendEmailAsync`) — lỗi gửi mail bị nuốt, OWNER không biết. Có cần nút "Gửi lại lời mời"?
@@ -441,6 +460,8 @@ Tài khoản mẫu (mục 7): `admin@hr.test` (Super Admin), `owner@acme.test` (
 | `BUG-COMP-01` | Trung bình | `backend/src/HR.Application/Companies/Commands/VerifyCompany/VerifyCompanyCommand.cs:40-47` | Công ty VERIFIED (`IsVerified = true`) gửi REQUEST kèm MST mới → status `PENDING_VERIFICATION` nhưng `IsVerified` vẫn true → DTO và trang công khai vẫn hiển thị "Đã xác minh" với MST chưa được duyệt | Trong nhánh REQUEST đặt `company.IsVerified = false` | `COMP-UT-025`, `COMP-E2E-06` | Đã sửa |
 | `BUG-COMP-02` | Trung bình | `backend/src/HR.Application/Companies/Commands/VerifyCompany/VerifyCompanyCommand.cs:48-59` | Admin gửi action `"FOO"` → không nhánh nào khớp, vẫn `SaveChanges` và trả 200 như thành công | Thêm nhánh `else throw new BadRequestException("COMPANY_VERIFY_INVALID_ACTION", ...)` trước khi lưu (hoặc validator `Action` ∈ {REQUEST, REQUEST_VERIFICATION, VERIFY, APPROVE, REJECT}) | `COMP-UT-026`, `COMP-IT-025`, `COMP-E2E-07` | Đã sửa |
 | `BUG-COMP-03` | Thấp | `backend/src/HR.Application/Companies/Commands/UpdateCompany/UpdateCompanyValidator.cs:15` | Website kiểm bằng `Uri.TryCreate(..., UriKind.Absolute)`: trên Linux (môi trường production) `"/relative/path"` thành `file:///relative/path` hợp lệ; `ftp://`, `javascript:` cũng lọt | Chỉ nhận Uri tuyệt đối có scheme `http` / `https` | `COMP-UT-015` | Đã sửa |
+| `BUG-COMP-04` | Trung bình | `Companies/Commands/VerifyCompany/VerifyCompanyCommand.cs` (nhánh APPROVE) | NTD tự đăng ký luôn ở `PENDING_APPROVAL`; không thao tác nào chuyển sang `ACTIVE` nên trạng thái "Chờ duyệt" tồn tại mãi | Khi Admin xác minh (APPROVE/VERIFY, hoặc mở khoá) chuyển mọi NTD `PENDING_APPROVAL` của công ty sang `ACTIVE`. Việc chặn NTD chưa được duyệt đã do điều kiện công ty `IsVerified` khi đăng / bật tin đảm nhận (không chặn đăng nhập để NTD còn gửi được yêu cầu xác minh) | `COMP-UT-078`…`080`, `COMP-IT-040`, `COMP-E2E-10` | Đã sửa |
+| `BUG-COMP-05` | Trung bình | `VerifyCompanyCommand.cs`; `Jobs/Commands/ChangeJobStatus/ChangeJobStatusHandler.cs` | Trạng thái `SUSPENDED` có trong enum và bộ lọc danh sách công khai nhưng không thao tác nào đặt được | Thêm action Admin `SUSPEND` (→ `SUSPENDED`, `IsVerified = false`, tin PUBLISHED → PAUSED) và `REACTIVATE`/`UNSUSPEND` (→ `VERIFIED`); NTD của công ty bị khoá không gửi lại yêu cầu xác minh và không bật / gửi duyệt tin (`COMPANY_SUSPENDED`) | `COMP-UT-081`…`085`, `JOB-UT-152`…`154`, `COMP-IT-041`, `COMP-E2E-10` | Đã sửa |
 
 ---
 

@@ -115,6 +115,11 @@ Dữ liệu dùng chung: `HR.UnitTests/Interviews/InterviewTestData.cs` (SeedRec
 | `INT-UT-015` | `Respond_KhiChapNhan_ChuyenSangDaLenLich` | Accept = true | Trả `true`; status `INTERVIEW_SCHEDULED` | [BR-07] | ✅ |
 | `INT-UT-016` | `Respond_KhiTuChoiCoLyDo_ChuyenDeclinedVaGhiLyDo` | Accept = false, Reason "Bận việc" | status `DECLINED`; Notes chứa "[Ứng viên từ chối] Bận việc" | [BR-07] | ✅ |
 | `INT-UT-017` | `Respond_KhiTuChoiKhongLyDo_ChuyenDeclinedGiuNguyenGhiChu` | Accept = false, Reason null (gọi thẳng handler, bỏ qua validator) | status `DECLINED`; Notes giữ nguyên giá trị cũ | [BR-07] | ✅ `HR.UnitTests/Interviews/InterviewCommandHandlersTests.cs::Respond_KhiTuChoiKhongLyDo_ChuyenDeclinedGiuNguyenGhiChu` |
+| `INT-UT-088` | `HR.UnitTests/Interviews/InterviewResponseNotificationTests.cs::Respond_UngVienXacNhan_BaoNtdDaLenLich` | Ứng viên được mời chấp nhận lời mời | Lịch `INTERVIEW_SCHEDULED`; NTD (interviewer) nhận "Ứng viên đã xác nhận lịch phỏng vấn" có tên ứng viên + vị trí, link `/interviews` | BUG-INT-03 | ✅ |
+| `INT-UT-089` | `HR.UnitTests/Interviews/InterviewResponseNotificationTests.cs::Respond_UngVienTuChoiCoLyDo_BaoNtdKemLyDo` | Ứng viên từ chối, lý do "Trùng lịch công tác" | Lịch `DECLINED`; NTD nhận "Ứng viên đã từ chối lịch phỏng vấn" kèm "Lý do: …" | BUG-INT-03 | ✅ |
+| `INT-UT-090` | `HR.UnitTests/Interviews/InterviewResponseNotificationTests.cs::Respond_KhongPhaiUngVienDuocMoi_KhongGuiThongBao` | Ứng viên khác phản hồi | `ForbiddenException`; không gửi thông báo | BUG-INT-03 | ✅ |
+| `INT-UT-091` | `HR.UnitTests/Interviews/InterviewResponseNotificationTests.cs::Respond_GuiThongBaoLoi_VanLuuPhanHoi` | `INotificationSender` ném lỗi | Trả `true`, lịch vẫn `INTERVIEW_SCHEDULED` | BUG-INT-03 | ✅ |
+| `INT-UT-092` | `HR.UnitTests/Interviews/InterviewResponseNotificationTests.cs::Respond_LichCuKhongCoInterviewer_GuiNguoiDangTin` | Lịch cũ `InterviewerId = 0` | Thông báo gửi cho NTD đăng tin | BUG-INT-03 | ✅ |
 
 ### 3.3 `CancelInterviewCommandHandler` (hiện 88% line)
 
@@ -148,6 +153,10 @@ Dữ liệu dùng chung: `HR.UnitTests/Interviews/InterviewTestData.cs` (SeedRec
 | `INT-UT-032` | `UpdateStatus_AdminKhongThuocCongTy_VanDuocHuy` | `IsAdmin = true`, không có Employer | status `CANCELLED` | [BR-05] | ✅ |
 | `INT-UT-033` | `UpdateStatus_NguoiKhongPhaiNtdKhongPhaiUngVien_NemForbidden` | User lạ (không Employer, không Admin, không phải ứng viên của lịch) | `ForbiddenException` `INTERVIEW_FORBIDDEN` | [BR-05] | ✅ `HR.UnitTests/Interviews/InterviewCommandHandlersTests.cs::UpdateStatus_NguoiKhongPhaiNtdKhongPhaiUngVien_NemForbidden` |
 | `INT-UT-034` | `UpdateStatus_NtdKhongCoLyDo_KhongThayDoiGhiChu` | NTD gửi COMPLETED, Reason null | status `INTERVIEW_COMPLETED`; Notes giữ nguyên | — | ✅ `HR.UnitTests/Interviews/InterviewCommandHandlersTests.cs::UpdateStatus_NtdKhongCoLyDo_KhongThayDoiGhiChu` |
+| `INT-UT-093` | `HR.UnitTests/Interviews/InterviewResponseNotificationTests.cs::UpdateStatus_UngVienPhanHoiQuaPatchStatus_BaoNtd` | [Theory] ứng viên gửi `ACCEPTED`, `INTERVIEW_SCHEDULED`, `DECLINED` qua PATCH /status | NTD nhận thông báo xác nhận / từ chối tương ứng | BUG-INT-03 | ✅ |
+| `INT-UT-094` | `HR.UnitTests/Interviews/InterviewResponseNotificationTests.cs::UpdateStatus_UngVienHuyLichDaXacNhan_BaoNtdTuChoi` | Lịch `INTERVIEW_SCHEDULED`; ứng viên `DECLINED` lý do "Ốm" | NTD nhận "Ứng viên đã từ chối…" kèm "Lý do: Ốm" | BUG-INT-03 | ✅ |
+| `INT-UT-095` | `HR.UnitTests/Interviews/InterviewResponseNotificationTests.cs::UpdateStatus_NtdTuDoiTrangThai_KhongTuBaoChinhMinh` | NTD đổi lịch sang `CANCELLED` | Lịch `CANCELLED`; không gửi thông báo | BUG-INT-03 | ✅ |
+| `INT-UT-096` | `HR.UnitTests/Interviews/InterviewResponseNotificationTests.cs::UpdateStatus_TrangThaiKhongHopLe_KhongGuiThongBao` | Ứng viên gửi `COMPLETED` | `BadRequestException`; không gửi thông báo | BUG-INT-03 | ✅ |
 
 ### 3.5 `SubmitInterviewEvaluationCommandHandler`
 
@@ -310,6 +319,7 @@ Dữ liệu dùng chung: `HR.UnitTests/Interviews/InterviewTestData.cs` (SeedRec
 | `INT-IT-020` | Ứng viên khác | Ứng viên D gọi | `403` `FORBIDDEN` (middleware trả mã chung cho mọi ForbiddenException) | [BR-07] | ✅ `HR.IntegrationTests/Interviews/InterviewsControllerIntegrationTests.cs::Respond_UngVienKhac_Tra403` |
 | `INT-IT-021` | Lời mời không còn chờ | Lịch đã INTERVIEW_SCHEDULED | `400` `INTERVIEW_INVALID_APPLICATION_STATUS` | [BR-07] | ✅ `HR.IntegrationTests/Interviews/InterviewsControllerIntegrationTests.cs::Respond_LoiMoiKhongConCho_Tra400` |
 | `INT-IT-022` | Lịch không tồn tại | id = 99999 | `404` `INTERVIEW_NOT_FOUND` | — | ✅ `HR.IntegrationTests/Interviews/InterviewsControllerIntegrationTests.cs::Respond_KhongTonTai_Tra404` |
+| `INT-IT-051` | Phản hồi lời mời báo NTD | [Theory] ứng viên PATCH `{accept:true}` / `{accept:false, reason:"Trùng lịch"}` | 200; `notifications` của NTD có đúng 1 bản ghi "Ứng viên đã xác nhận…" / "Ứng viên đã từ chối…" có tên vị trí | BUG-INT-03 | ✅ `HR.IntegrationTests/Common/BusinessFlowFixesIntegrationTests.cs::UngVienPhanHoiLichPhongVan_NtdNhanThongBao` |
 
 ### 4.5 `PATCH /api/v1/interviews/{id}/cancel` — permission `interview:schedule` [EP-05]
 
@@ -468,6 +478,13 @@ Tài khoản dev (seed mục 7): NTD `hr.a@test.local` (công ty A), NTD `hr.b@t
 
 ---
 
+### INT-E2E-12 NTD nhận thông báo khi ứng viên phản hồi lịch [BUG-INT-03]
+
+- [ ] NTD lên lịch phỏng vấn; ứng viên vào trang Phỏng vấn bấm "Xác nhận"
+- [ ] Lên lịch khác; ứng viên bấm "Từ chối" kèm lý do
+
+**Kỳ vọng**: chuông của NTD hiện "Ứng viên đã xác nhận lịch phỏng vấn" rồi "Ứng viên đã từ chối lịch phỏng vấn" kèm lý do; bấm thông báo mở trang `/interviews`.
+
 ## 7. Test Data Seed
 
 | Entity | Record |
@@ -504,7 +521,7 @@ Tài khoản dev (seed mục 7): NTD `hr.a@test.local` (công ty A), NTD `hr.b@t
 - [ ] **Nhận diện Admin không thống nhất**: `GetInterviews` và `SubmitEvaluation` dùng `IsSuperAdmin`; `UpdateStatus`, `GetById`, `GetEvaluations`, `CalendarSync` dùng `IsAdmin`; `Schedule`/`Cancel` không cho Admin. Admin cấp site (không SuperAdmin) hiện thấy danh sách rỗng nhưng xem chi tiết được. Cần chốt quy tắc (các module khác — JOB, RPT — đã ghi nhận lỗi cùng loại).
 - [ ] `UpdateInterviewStatus` (NTD) không có ma trận chuyển trạng thái: có thể đưa lịch CANCELLED về INTERVIEW_INVITATION hoặc COMPLETED về SCHEDULED. Có cần ràng buộc như `ApplicationStatusRules`?
 - [ ] Từ chối qua `/status` (DECLINED) không bắt buộc lý do, trong khi `/respond` bắt buộc. Thống nhất?
-- [ ] US-02 yêu cầu thông báo cho HR khi ứng viên phản hồi — code chưa gửi. Bổ sung tính năng hay bỏ khỏi spec?
+- [x] US-02 yêu cầu thông báo cho HR khi ứng viên phản hồi — code chưa gửi. Bổ sung tính năng hay bỏ khỏi spec? → **Đã xử lý 2026-12-28 (BUG-INT-03): NTD nhận thông báo khi ứng viên xác nhận / từ chối.**
 - [ ] Đơn không tồn tại khi lên lịch trả mã `INTERVIEW_NOT_FOUND` (nên là `APPLICATION_NOT_FOUND`?). Handler kiểm tra trạng thái đơn TRƯỚC kiểm tra công ty → NTD công ty khác biết được trạng thái đơn (400 thay vì 403).
 - [ ] Validator so `StartTime > DateTime.UtcNow` trong khi hệ thống dùng giờ địa phương (`DateTime.Now`, `IDateTimeProvider`) → lệch 7 giờ; Controller tự gán `DateTime.Now.AddDays(1)` khi client không gửi giờ. Chốt chuẩn múi giờ.
 - [ ] Validator phân biệt hoa thường InterviewType ("online" lỗi) nhưng handler parse không phân biệt. Giữ nguyên?
@@ -533,6 +550,7 @@ Lỗi phát hiện khi viết test tự động (2026-12-22): BUG-INT-01, BUG-IN
 |----|--------|--------------------|-------------------|--------------------------|-----------|------------|
 | `BUG-INT-01` | Thấp | `frontend/src/app/features/applications/components/ScheduleInterviewModal.tsx:26-36` | Mở modal lên lịch, chọn giờ trong quá khứ (hoặc xoá trống link họp) rồi bấm "Gửi lịch mời" → modal vẫn gọi `createInterview` (link trống bị đổi thành "Online"), chỉ hiện toast lỗi chung khi API trả 400 | Kiểm tra phía client trước khi gọi API: `scheduledAt` phải ở tương lai (thêm `min` cho input `datetime-local` + kiểm tra trong `handleScheduleInterview`), link/địa điểm không rỗng; hiển thị lỗi inline và không gọi API | `INT-FE-014` | Đã sửa |
 | `BUG-INT-02` | Thấp | `frontend/src/app/features/interviews/pages/InterviewsPage.tsx:122-131, 400-405` | Ứng viên bấm "Từ chối lời mời" → chỉ hiện `window.confirm`, gọi `updateStatus(id, "DECLINED")` không kèm lý do (trái INT-E2E-02 / BR-07: từ chối phải có lý do) | Khi từ chối, mở hộp nhập lý do (bắt buộc, không rỗng) rồi gọi `respondInterview(id, false, reason)` (hoặc `updateStatus(id, "DECLINED", reason)`); để trống thì chặn gửi | `INT-FE-016` | Đã sửa |
+| `BUG-INT-03` | Trung bình | `Interviews/CommandHandlers.cs` (`RespondInterviewCommandHandler`, nhánh ứng viên của `UpdateInterviewStatusCommandHandler`) | Ứng viên xác nhận / từ chối lịch (cả `PATCH /respond` lẫn `PATCH /status` mà giao diện dùng) không báo cho NTD | Sau khi lưu gửi thông báo cho NTD lên lịch (`Interviews/InterviewResponseNotifier`; lịch cũ không có interviewer thì gửi người đăng tin); lỗi gửi không làm hỏng thao tác | `INT-UT-088`…`096`, `INT-IT-051`, `INT-E2E-12` | Đã sửa |
 
 ---
 

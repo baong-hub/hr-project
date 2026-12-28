@@ -217,6 +217,20 @@ File đề xuất cho ca mới của Create: `HR.UnitTests/JobOffers/CreateJobOf
 
 ---
 
+### 3.9 `JobOfferExpiryService` (tác vụ nền, chạy mỗi 15 phút trong `HRBackgroundWorkerService`)
+
+**File**: `HR.UnitTests/BackgroundServices/JobOfferExpiryServiceTests.cs`   **Phụ thuộc mock**: `IApplicationDbContext` (InMemory), `INotificationSender`, `ILogger`
+
+| ID | Test method | Kịch bản (Given / When) | Kỳ vọng (Then) | Ref | TT |
+|----|-------------|--------------------------|----------------|-----|----|
+| `OFFER-UT-068` | `HR.UnitTests/BackgroundServices/JobOfferExpiryServiceTests.cs::ThuMoiQuaHan_ChoPhanHoiHoacDangDamPhan_ChuyenExpired` | Offer PENDING hết hạn 1 phút trước, NEGOTIATING hết hạn 2 ngày trước | Trả 2; cả hai → `EXPIRED` | BUG-OFFER-05 | ✅ |
+| `OFFER-UT-069` | `HR.UnitTests/BackgroundServices/JobOfferExpiryServiceTests.cs::ThuMoiDaKetThuc_KhongDoiTrangThai` | [Theory] ACCEPTED, DECLINED, CANCELLED, EXPIRED đã quá hạn | Trả 0; trạng thái giữ nguyên; không gửi thông báo | BUG-OFFER-05 | ✅ |
+| `OFFER-UT-070` | `HR.UnitTests/BackgroundServices/JobOfferExpiryServiceTests.cs::ThuMoiConHan_HoacDaXoa_KhongDoi` | Offer PENDING còn hạn 1 giờ; offer quá hạn đã xoá mềm | Trả 0; cả hai vẫn PENDING | BUG-OFFER-05 | ✅ |
+| `OFFER-UT-071` | `HR.UnitTests/BackgroundServices/JobOfferExpiryServiceTests.cs::ThuMoiQuaHan_BaoUngVienVaNhaTuyenDung` | Offer 7 quá hạn | Ứng viên nhận "Thư mời nhận việc đã hết hạn" link `/candidate/offers/7`; NTD tạo offer nhận thông báo có tên ứng viên, link `/employer/applications` | BUG-OFFER-05 | ✅ |
+| `OFFER-UT-072` | `HR.UnitTests/BackgroundServices/JobOfferExpiryServiceTests.cs::ChayLanHai_KhongBaoLai` | Chạy 2 lần liên tiếp | Lần 2 trả 0, không gửi thêm thông báo | BUG-OFFER-05 | ✅ |
+| `OFFER-UT-073` | `HR.UnitTests/BackgroundServices/JobOfferExpiryServiceTests.cs::KhongCoThuMoiQuaHan_TraVe0` | Không có offer | Trả 0 | BUG-OFFER-05 | ✅ |
+| `OFFER-UT-074` | `HR.UnitTests/BackgroundServices/HRBackgroundWorkerServiceTests.cs::ExecuteAsync_MotBuocLoi_CacBuocSauVanChay` | Vòng lặp worker, bước hết hạn tin lỗi | Bước hết hạn thư mời (`IJobOfferExpiryService.ExpireOverdueOffersAsync`) vẫn được gọi 1 lần | BUG-OFFER-05 | ✅ |
+
 ## 4. Integration Tests (Backend)
 
 **Setup**: `HrApiFactory` (WebApplicationFactory) + Testcontainers MySQL 8 (`backend/tests/HR.IntegrationTests/Common`), xác thực giả qua `TestAuthHandler` (UserId + danh sách permission theo test), dữ liệu qua `TestDatabaseHelper`. File đề xuất: `backend/tests/HR.IntegrationTests/JobOffers/JobOffersControllerIntegrationTests.cs` (viết tắt **JOI**). Hiện **chưa có** integration test nào cho controller này → mọi ca ⏳ (trừ ca 🐞).
@@ -308,6 +322,12 @@ File đề xuất cho ca mới của Create: `HR.UnitTests/JobOffers/CreateJobOf
 
 ---
 
+### 4.9 Tác vụ nền hết hạn thư mời (gọi `IJobOfferExpiryService` từ DI, không qua HTTP)
+
+| ID | Tình huống | Setup / Request | Kỳ vọng (status, error.code, DB) | Ref | TT |
+|----|-----------|-----------------|----------------------------------|-----|----|
+| `OFFER-IT-045` | Offer PENDING quá hạn 2 giờ | Resolve `IJobOfferExpiryService` trong scope, gọi `ExpireOverdueOffersAsync()` | Trả 1; offer `EXPIRED` trong MySQL; `notifications` có 1 bản ghi cho ứng viên và 1 cho NTD | BUG-OFFER-05 | ✅ `HR.IntegrationTests/Common/BusinessFlowFixesIntegrationTests.cs::TacVuNen_ThuMoiQuaHanChuyenExpiredVaBaoHaiBen` |
+
 ## 5. Frontend Tests
 
 ### 5.1 `job-offer.service.ts`
@@ -391,6 +411,13 @@ Tài khoản mẫu (môi trường dev, xem mục 7): NTD `hr.a@congtya.vn` (cô
 
 ---
 
+### OFFER-E2E-11 Thư mời tự hết hạn [BUG-OFFER-05]
+
+- [ ] NTD phát hành thư mời hạn phản hồi sau 20 phút; ứng viên không phản hồi
+- [ ] Chờ quá hạn + tối đa 15 phút (chu kỳ worker), mở danh sách thư mời của NTD và ứng viên
+
+**Kỳ vọng**: thư mời chuyển "Hết hạn" mà không cần ứng viên thao tác; cả hai bên nhận thông báo "Thư mời nhận việc đã hết hạn".
+
 ## 7. Test Data Seed
 
 | Entity | Record |
@@ -428,7 +455,7 @@ Module coi là **Done** khi:
 - [ ] **Quan hệ StartDate/ExpiryDate**: code không kiểm `ExpiryDate ≤ StartDate`. Có bắt buộc hạn phản hồi trước ngày bắt đầu không?
 - [ ] **File thư mời công khai**: PDF lưu ở `wwwroot/uploads/offers` và phục vụ qua `UseStaticFiles` không xác thực (chỉ dựa vào tên Guid khó đoán) — chứa thông tin lương. Có chuyển sang endpoint tải có kiểm quyền không? Ngoài ra đường dẫn ghi cứng `<cwd>/wwwroot/...` (giống UploadCv).
 - [ ] **Upload nằm trong controller** (không qua MediatR handler) → chỉ test được ở mức integration; có tách thành `UploadOfferLetterCommand` không?
-- [ ] **Không có cơ chế tự động hết hạn**: offer chỉ chuyển `EXPIRED` khi UV cố phản hồi; danh sách vẫn trả `PENDING` (`isExpired` tính ở DTO). Có cần job Hangfire quét hết hạn và thông báo NTD không?
+- [x] **Không có cơ chế tự động hết hạn**: offer chỉ chuyển `EXPIRED` khi UV cố phản hồi; danh sách vẫn trả `PENDING` (`isExpired` tính ở DTO). Có cần job Hangfire quét hết hạn và thông báo NTD không? → **Đã xử lý 2026-12-28 (BUG-OFFER-05): IJobOfferExpiryService chạy trong HRBackgroundWorkerService mỗi 15 phút, chuyển EXPIRED và báo hai bên.**
 - [ ] Thu hồi offer gửi thông báo loại `OFFER_DECLINED` cho UV — có cần loại riêng `OFFER_CANCELLED` không?
 - [ ] ZNS gửi kiểu fire-and-forget nhưng truyền `cancellationToken` của request (email dùng `CancellationToken.None`) — có thể bị huỷ khi request kết thúc; thống nhất dùng `CancellationToken.None`?
 - [ ] README ghi "gia hạn thư mời" nhưng chưa có endpoint gia hạn — bỏ khỏi phạm vi hay bổ sung?
@@ -455,6 +482,7 @@ Module coi là **Done** khi:
 | `BUG-OFFER-02` | Thấp | `JobOffers/Commands/CreateJobOffer/CreateJobOfferCommand.cs:39` | Thông điệp nói "lớn hơn hoặc bằng ngày hôm nay" nhưng điều kiện `StartDate <= DateTime.Now.Date` từ chối `StartDate` = hôm nay 00:00 (FE gửi chỉ ngày) → `400 INVALID_START_DATE`; trong khi hôm nay 09:00 lại được chấp nhận. | Đổi thành `req.StartDate.Date < DateTime.Now.Date`. | `OFFER-UT-005`, `OFFER-IT-009`, `OFFER-E2E-09` | Đã sửa |
 | `BUG-OFFER-03` | Trung bình | `CreateJobOfferCommand.cs:93` (`Allowance = req.Allowance` không kiểm), `RespondJobOfferCommand.cs:129` (`CandidateDesiredSalary = DesiredSalary` không kiểm) | Phát hành với `Allowance = -5.000.000` → lưu, `TotalSalary`/`ProbationSalary` bị giảm, email/ZNS gửi số sai; UV thương lượng `DesiredSalary = 0` hoặc âm → lưu. | `Allowance < 0` → `400 INVALID_ALLOWANCE`; `NEGOTIATE` với `DesiredSalary ≤ 0` → `400 INVALID_DESIRED_SALARY` (null vẫn hợp lệ). Nên thêm FluentValidation validator cho 2 command. | `OFFER-UT-006`, `OFFER-UT-037`, `OFFER-E2E-09` | Đã sửa |
 | `BUG-OFFER-04` | Thấp | `JobOffers/Queries/GetJobOffersByEmployer/GetJobOffersByEmployerQuery.cs:39` | Admin (`IsAdmin = true`, không phải Super Admin, không có bản ghi Employer) tạo/thu hồi được offer mọi công ty (helper dùng `IsAdmin`) nhưng danh sách `/employer` trả rỗng vì nhánh này dùng `IsSuperAdmin`. | Dùng `currentUserService.IsAdmin` (nhất quán `RecruitmentAccessHelper`). | `OFFER-UT-062`, `OFFER-E2E-09` | Đã sửa |
+| `BUG-OFFER-05` | Trung bình | `HR.Infrastructure/Services/HRBackgroundWorkerService.cs` (thiếu bước), `JobOffers/Commands/RespondJobOffer/RespondJobOfferCommand.cs:49-54` | Thư mời quá hạn vẫn hiển thị PENDING / NEGOTIATING cho tới khi ứng viên bấm phản hồi (lúc đó mới chuyển EXPIRED) | Thêm `IJobOfferExpiryService` (`Infrastructure/Services/JobOfferExpiryService.cs`) chạy trong worker 15 phút: PENDING / NEGOTIATING có `ExpiryDate < now` → EXPIRED và báo ứng viên + NTD | `OFFER-UT-068`…`074`, `OFFER-IT-045`, `OFFER-E2E-11` | Đã sửa |
 
 ---
 

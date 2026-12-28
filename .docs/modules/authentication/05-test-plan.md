@@ -160,6 +160,11 @@ Thư mục: `backend/tests/HR.UnitTests/Authentication/`, `backend/tests/HR.Unit
 | `AUTH-UT-042` | `ValidatorDangKyUngVien_MatKhauTungQuyTac_BaoDungThongDiep` | [Theory] 7 ký tự (biên); 51 ký tự (biên); thiếu hoa; thiếu thường; thiếu số; 8 ký tự hợp lệ `Abcdefg1` (biên đúng) | Thông điệp tương ứng; ca biên hợp lệ không lỗi | [BR-02] | ✅ `HR.UnitTests/Authentication/AuthValidatorsTests.cs::ValidatorDangKyUngVien_MatKhauTungQuyTac_BaoDungThongDiep` |
 | `AUTH-UT-043` | `ValidatorDangKyUngVien_SoDienThoai_BaoLoiKhiSaiDinhDang` | [Theory] `0123456789` (đầu số 1), `090123456` (9 số), `+84901234567` (hợp lệ), `0901234567` (hợp lệ), rỗng | Sai → `Số điện thoại không hợp lệ`/`không được để trống`; hợp lệ → không lỗi | — | ✅ `HR.UnitTests/Authentication/AuthValidatorsTests.cs::ValidatorDangKyUngVien_SoDienThoai_BaoLoiKhiSaiDinhDang` |
 | `AUTH-UT-044` | `ValidatorDangKyUngVien_DoDaiEmailVaHoTen_BaoLoiKhiVuot100` | Email 101 ký tự; FullName 101 ký tự; FullName rỗng | Lỗi đúng trường; 100 ký tự không lỗi | — | ✅ `HR.UnitTests/Authentication/AuthValidatorsTests.cs::ValidatorDangKyUngVien_DoDaiEmailVaHoTen_BaoLoiKhiVuot100` |
+| `AUTH-UT-169` | `HR.UnitTests/Authentication/RegisterVerificationEmailTests.cs::DangKyUngVien_GuiMotThuXacThucVaLuuHashCuaMa` | Đăng ký ứng viên hợp lệ, `Frontend:BaseUrl = https://hr.test/` | Đúng 1 thư vào `IBackgroundEmailQueue` tới email đã chuẩn hoá, tiêu đề có "Xác thực", liên kết `https://hr.test/auth/verify-email?token=…`; DB lưu SHA-256 của mã, hạn 24 giờ, `IsEmailVerified = false` | [BR-11], BUG-AUTH-15 | ✅ |
+| `AUTH-UT-170` | `HR.UnitTests/Authentication/RegisterVerificationEmailTests.cs::LienKetTrongThuDangKy_XacThucDuocEmail` | Lấy mã trong thư đăng ký, gọi `VerifyEmailCommandHandler` | Trả `true`; `IsEmailVerified = true`, mã bị xoá | [BR-11], BUG-AUTH-15 | ✅ |
+| `AUTH-UT-171` | `HR.UnitTests/Authentication/RegisterVerificationEmailTests.cs::DangKyTrungEmail_KhongGuiThu` | Email đã tồn tại, đăng ký NTD cùng email | `ConflictException`; không thư nào được gửi | [BR-01] | ✅ |
+| `AUTH-UT-172` | `HR.UnitTests/Authentication/RegisterVerificationEmailTests.cs::TenCoKyTuHtml_DuocThoatTrongThu` | Họ tên `<b>Hacker</b> & Co` | Thân thư chứa `&lt;b&gt;Hacker&lt;/b&gt; &amp; Co`, không chứa thẻ HTML gốc; chữ tiếng Việt giữ nguyên | BUG-AUTH-15 | ✅ |
+| `AUTH-UT-173` | `HR.UnitTests/Authentication/RegisterVerificationEmailTests.cs::HaiTaiKhoan_NhanHaiMaKhacNhau` | Đăng ký 2 ứng viên | 2 mã xác thực khác nhau | BUG-AUTH-15 | ✅ |
 
 ### 3.5 `RegisterEmployerHandler` + `RegisterEmployerValidator`
 
@@ -174,6 +179,7 @@ Thư mục: `backend/tests/HR.UnitTests/Authentication/`, `backend/tests/HR.Unit
 | `AUTH-UT-049` | `DangKyNhaTuyenDung_TenCongTyTrungCongTyCoSan_LuonTaoCongTyMoiKhongGanVaoCongTyCu` | Đã có công ty “FPT” | Tạo công ty mới, Employer không gắn công ty cũ | [BR-03] | ✅ `HR.UnitTests/Authentication/RegisterAndGoogleCoverageTests.cs::DangKyNhaTuyenDung_TenCongTyTrungCongTyCoSan_LuonTaoCongTyMoiKhongGanVaoCongTyCu` |
 | `AUTH-UT-050` | `ValidatorDangKyNhaTuyenDung_ChucVuVaTenCongTy_BaoLoiKhiRongHoacQuaDai` | [Theory] Position rỗng / 101 ký tự; CompanyName rỗng / 151 ký tự; 100/150 ký tự (biên hợp lệ) | Lỗi đúng trường; biên hợp lệ không lỗi | [BR-03] | ✅ `HR.UnitTests/Authentication/AuthValidatorsTests.cs::ValidatorDangKyNhaTuyenDung_ChucVuVaTenCongTy_BaoLoiKhiRongHoacQuaDai` |
 | `AUTH-UT-051` | `ValidatorDangKyNhaTuyenDung_DuLieuHopLe_KhongCoLoi` | Đủ trường hợp lệ | Không lỗi | — | ✅ `HR.UnitTests/Authentication/AuthValidatorsTests.cs::ValidatorDangKyNhaTuyenDung_DuLieuHopLe_KhongCoLoi` |
+| `AUTH-UT-174` | `HR.UnitTests/Authentication/RegisterVerificationEmailTests.cs::DangKyNhaTuyenDung_CungGuiThuXacThuc` | Đăng ký NTD hợp lệ | 1 thư xác thực tới email NTD; DB lưu SHA-256 của mã trong thư | [BR-11], BUG-AUTH-15 | ✅ |
 
 ### 3.6 `ForgotPasswordCommandHandler`
 
@@ -400,6 +406,7 @@ Lưu ý: `ExceptionHandlingMiddleware` luôn trả `error.code = "FORBIDDEN"` ch
 | `AUTH-IT-002` | Tự đăng ký không nhận quyền Admin | Đăng ký → đăng nhập → gọi `/reports/admin/summary` | `AccountType = User`; `403` | [BR-04] | ✅ `HR.IntegrationTests/Authentication/AuthenticationIntegrationTests.cs::RegisteredCandidate_ShouldNotBeGrantedAdminRights` |
 | `AUTH-IT-003` | Email trùng (khác hoa thường) | Đăng ký `A@X.com` khi đã có `a@x.com` | `409`, `AUTH_EMAIL_ALREADY_EXISTS` | [BR-01] | ✅ `HR.IntegrationTests/Authentication/AuthRegisterLoginIntegrationTests.cs::DangKyUngVien_EmailTrung_TraVe409` |
 | `AUTH-IT-004` | Mật khẩu yếu / SĐT sai | `password = "abc"`, `phoneNumber = "123"` | `400`, `VALIDATION_FAILED`, `details[]` có `Password`, `PhoneNumber`; DB không có user | [BR-02] | ✅ `HR.IntegrationTests/Authentication/AuthRegisterLoginIntegrationTests.cs::DangKyUngVien_DuLieuKhongHopLe_TraVe400` |
+| `AUTH-IT-068` | Đăng ký cấp mã xác thực email | POST hợp lệ | 201; `email_verification_token` 64 ký tự (SHA-256 hex), hạn ≈ 24 giờ, `IsEmailVerified = false` | BUG-AUTH-15 | ✅ `HR.IntegrationTests/Common/BusinessFlowFixesIntegrationTests.cs::DangKyUngVien_CapMaXacThucEmail` |
 
 ### 4.2 `POST /api/v1/auth/register/employer` — `[AllowAnonymous]`
 
@@ -408,6 +415,7 @@ Lưu ý: `ExceptionHandlingMiddleware` luôn trả `error.code = "FORBIDDEN"` ch
 | `AUTH-IT-005` | Đăng ký NTD thành công | Body hợp lệ, `companyName = "FPT"` (đã có công ty FPT) | `201`, `data.status = "PENDING_APPROVAL"`; DB: công ty MỚI `DRAFT`, `is_verified = 0`; employer `OWNER` | [BR-03] | ✅ `HR.IntegrationTests/Authentication/AuthRegisterLoginIntegrationTests.cs::DangKyNhaTuyenDung_HopLe_TraVe201VaTaoCongTyMoi` |
 | `AUTH-IT-006` | Email trùng | Email đã có | `409`, `AUTH_EMAIL_ALREADY_EXISTS`; số công ty không đổi | [BR-01] | ✅ `HR.IntegrationTests/Authentication/AuthRegisterLoginIntegrationTests.cs::DangKyNhaTuyenDung_EmailTrung_TraVe409` |
 | `AUTH-IT-007` | Thiếu tên công ty | `companyName = ""` | `400`, `VALIDATION_FAILED` (`CompanyName`) | [BR-03] | ✅ `HR.IntegrationTests/Authentication/AuthRegisterLoginIntegrationTests.cs::DangKyNhaTuyenDung_ThieuTenCongTy_TraVe400` |
+| `AUTH-IT-069` | Đăng ký NTD cấp mã xác thực email | POST hợp lệ | 201; có `email_verification_token`; user `PENDING_APPROVAL` | BUG-AUTH-15 | ✅ `HR.IntegrationTests/Common/BusinessFlowFixesIntegrationTests.cs::DangKyNhaTuyenDung_CapMaXacThucEmail` |
 
 ### 4.3 `POST /api/v1/auth/login` — `[AllowAnonymous]`, `AuthLimiter`
 
@@ -674,6 +682,14 @@ Môi trường dev (`docker compose up`), FE `http://localhost:5173`. Tài kho�
 
 ---
 
+### AUTH-E2E-15 Đăng ký nhận thư xác thực [BR-11, BUG-AUTH-15]
+
+- [ ] Đăng ký ứng viên mới bằng email thật (SMTP đã cấu hình)
+- [ ] Mở hộp thư, bấm "Xác Thực Email Ngay"
+- [ ] Đăng ký thêm một tài khoản NTD, kiểm tra cũng nhận thư
+
+**Kỳ vọng**: thư tới trong vài phút, liên kết mở trang `/auth/verify-email` và báo xác thực thành công; bấm lại lần hai báo mã không còn hiệu lực.
+
 ## 7. Test Data Seed
 
 | Entity | Record |
@@ -705,7 +721,7 @@ Môi trường dev (`docker compose up`), FE `http://localhost:5173`. Tài kho�
 
 ## 9. Open Questions
 
-- [ ] **01-spec lệch code**: US-01 ghi “gửi email chào mừng”, nhưng đăng ký không gửi email nào (kể cả email xác thực — `IsEmailVerified` mặc định false và người dùng phải tự bấm “Gửi lại”). Có gửi email xác thực ngay khi đăng ký không?
+- [ ] **01-spec lệch code**: US-01 ghi “gửi email chào mừng”, nhưng đăng ký không gửi email nào (kể cả email xác thực — `IsEmailVerified` mặc định false và người dùng phải tự bấm “Gửi lại”). Có gửi email xác thực ngay khi đăng ký không? → **Đã xử lý một phần 2026-12-28 (BUG-AUTH-15): đăng ký nay gửi thư xác thực; email chào mừng riêng vẫn chưa có, giữ để chốt spec.**
 - [ ] **01-spec US-02** dùng trạng thái `REGISTERED`, `EMAIL_VERIFIED`, `COMPANY_CREATED` không tồn tại trong code (code: user `PENDING_APPROVAL`, công ty `DRAFT`). BR-03 ghi “tạo mới hoặc liên kết” — code chỉ tạo mới vì lý do bảo mật. Cần cập nhật 01-spec.
 - [ ] **US-03** ghi access token hạn 15 phút, vai trò COMPANY_OWNER/HR_MANAGER…; thực tế claim role là tên vai trò RBAC (`Ứng viên`, `Nhà tuyển dụng`…) và `RoleInCompany` không có trong token. Thống nhất lại.
 - [ ] **Chính sách mật khẩu không thống nhất**: đổi mật khẩu bắt buộc ký tự đặc biệt và không giới hạn 50 ký tự; đăng ký / đặt lại / admin tạo tài khoản dùng `PasswordPolicy` (không cần ký tự đặc biệt). Chọn một chính sách (đề xuất: `ChangePasswordValidator` dùng `StrongPassword()` + rule ký tự đặc biệt nếu muốn áp cho mọi nơi). AUTH-UT-153 viết theo giới hạn 50.
@@ -747,6 +763,7 @@ Môi trường dev (`docker compose up`), FE `http://localhost:5173`. Tài kho�
 | `BUG-AUTH-12` | Thấp | `HR.API/Controllers/AuthController.cs` (`RefreshToken`, `Logout`), cấu hình `[ApiController]` trong `Program.cs` | (Phát hiện khi viết IT) Gửi body `{}` tới `/auth/refresh` hoặc `/auth/logout`: model binding của `[ApiController]` chặn trường non-nullable `RefreshToken` và trả `400` ProblemDetails (`errors.RefreshToken`), KHÔNG theo `ApiResponse` (`error.code = VALIDATION_FAILED`) như mọi lỗi validation khác → FE không đọc được `error.code` | Cấu hình `ApiBehaviorOptions.InvalidModelStateResponseFactory` trả `ApiResponse.Fail("VALIDATION_FAILED", …, details)` (hoặc khai báo `string?` để FluentValidation xử lý) | `AUTH-IT-018`, `AUTH-IT-023` | Đã sửa |
 | `BUG-AUTH-13` | Thấp | `HR.Application/Profile/Validators.cs:12-18` (`ChangePasswordValidator`) | (Phát hiện khi viết UT) Đổi mật khẩu với mật khẩu mới 51+ ký tự (đủ hoa/thường/số/ký tự đặc biệt) → validator không báo lỗi, trong khi đăng ký / đặt lại mật khẩu (`PasswordPolicy`) giới hạn 50 | Thêm `.MaximumLength(50).WithMessage("Mật khẩu mới tối đa 50 ký tự.")` cho `NewPassword` (thống nhất với `PasswordPolicy`) | `AUTH-UT-153` | Đã sửa |
 | `BUG-AUTH-14` | Thấp | `HR.Application/Auth/Sessions/RevokeAllUserSessionsCommand.cs:32-57` | (Phát hiện khi viết UT) Admin thu hồi mọi phiên của user: chỉ đánh dấu `UserSession` đã thu hồi, KHÔNG thu hồi `RefreshToken` của user (khác `UserSessionHelper.RevokeAllSessionsAsync`). Refresh token không gắn phiên nào (dữ liệu cũ) vẫn gọi `/auth/refresh` được và `RefreshTokenHandler` tạo phiên mới | Sau khi thu hồi phiên, thu hồi luôn refresh token còn hiệu lực của user trừ token của phiên `ExceptSessionId` (hoặc gọi lại `RevokeAllSessionsAsync`) | `AUTH-UT-144` | Đã sửa |
+| `BUG-AUTH-15` | Trung bình | `Auth/Commands/RegisterCandidate/RegisterCandidateHandler.cs`, `RegisterEmployer/RegisterEmployerHandler.cs` | Đăng ký bằng email/mật khẩu không cấp mã và không gửi thư xác thực; người dùng phải tự bấm "Gửi lại email xác thực" | Cấp mã + đưa thư vào hàng đợi ngay sau khi lưu tài khoản; dùng chung `Auth/Verification/EmailVerificationMailer` với luồng gửi lại | `AUTH-UT-169`…`174`, `AUTH-IT-068`, `AUTH-IT-069`, `AUTH-E2E-15` | Đã sửa |
 
 ---
 
