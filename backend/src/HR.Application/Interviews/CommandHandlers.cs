@@ -151,7 +151,8 @@ public class ScheduleInterviewCommandHandler(
 /// </summary>
 public class RespondInterviewCommandHandler(
     IApplicationDbContext context,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    INotificationSender notificationSender)
     : IRequestHandler<RespondInterviewCommand, bool>
 {
     public async Task<bool> Handle(RespondInterviewCommand request, CancellationToken cancellationToken)
@@ -184,6 +185,9 @@ public class RespondInterviewCommandHandler(
         }
 
         await context.SaveChangesAsync(cancellationToken);
+
+        await InterviewResponseNotifier.NotifyEmployerAsync(
+            context, notificationSender, interview, request.Accept, request.Reason, cancellationToken);
 
         return true;
     }
@@ -236,7 +240,8 @@ public class CancelInterviewCommandHandler(
 /// </summary>
 public class UpdateInterviewStatusCommandHandler(
     IApplicationDbContext context,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    INotificationSender notificationSender)
     : IRequestHandler<UpdateInterviewStatusCommand, bool>
 {
     public async Task<bool> Handle(UpdateInterviewStatusCommand request, CancellationToken cancellationToken)
@@ -251,6 +256,7 @@ public class UpdateInterviewStatusCommandHandler(
 
         var userId = currentUserService.UserId;
         var statusUpper = request.Status?.Trim().ToUpper() ?? "";
+        bool? candidateAccepted = null; // != null khi ứng viên vừa phản hồi -> báo NTD
 
         // Kiểm tra nếu ứng viên đang phản hồi
         if (interview.Application.CandidateId == userId)
@@ -265,10 +271,12 @@ public class UpdateInterviewStatusCommandHandler(
             if (statusUpper == "ACCEPTED" || statusUpper == "INTERVIEW_SCHEDULED")
             {
                 interview.Status = InterviewStatus.INTERVIEW_SCHEDULED;
+                candidateAccepted = true;
             }
             else if (statusUpper == "DECLINED")
             {
                 interview.Status = InterviewStatus.DECLINED;
+                candidateAccepted = false;
                 if (!string.IsNullOrWhiteSpace(request.Reason))
                 {
                     interview.Notes = (interview.Notes ?? string.Empty) + $"\n[Ứng viên từ chối] {request.Reason}";
@@ -318,6 +326,13 @@ public class UpdateInterviewStatusCommandHandler(
         }
 
         await context.SaveChangesAsync(cancellationToken);
+
+        if (candidateAccepted.HasValue)
+        {
+            await InterviewResponseNotifier.NotifyEmployerAsync(
+                context, notificationSender, interview, candidateAccepted.Value, request.Reason, cancellationToken);
+        }
+
         return true;
     }
 }

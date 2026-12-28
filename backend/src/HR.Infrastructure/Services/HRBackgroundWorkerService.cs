@@ -14,6 +14,7 @@ namespace HR.Infrastructure.Services;
 /// <summary>
 /// Background worker thay thế Hangfire để xử lý các tác vụ định kỳ của hệ thống:
 /// - Tự động cập nhật tin tuyển dụng hết hạn (Job deadline)
+/// - Đóng thư mời nhận việc quá hạn phản hồi (Job offer expiry)
 /// - Quản lý và hạ cấp gói dịch vụ doanh nghiệp khi hết hạn (Subscription expiration)
 /// - Quét lịch phỏng vấn sắp diễn ra để nhắc nhở ứng viên & nhà tuyển dụng
 /// - Dọn dẹp token hết hạn / revoked trong cơ sở dữ liệu
@@ -43,6 +44,7 @@ public class HRBackgroundWorkerService : BackgroundService
         {
             // Mỗi bước chạy trong scope + try/catch riêng: lỗi ở một bước không làm bỏ qua các bước còn lại
             await RunStepAsync("hết hạn tin tuyển dụng", (sp, ct) => sp.GetRequiredService<IJobExpiryService>().CloseExpiredJobsAsync(ct), stoppingToken);
+            await RunStepAsync("hết hạn thư mời nhận việc", (sp, ct) => sp.GetRequiredService<IJobOfferExpiryService>().ExpireOverdueOffersAsync(ct), stoppingToken);
             await RunStepAsync("hết hạn gói dịch vụ", (sp, ct) => ProcessExpiredSubscriptionsAsync(sp.GetRequiredService<IApplicationDbContext>(), ct), stoppingToken);
             await RunStepAsync("nhắc lịch phỏng vấn", (sp, ct) => sp.GetRequiredService<IInterviewReminderService>().SendUpcomingInterviewRemindersAsync(ct), stoppingToken);
             await RunStepAsync("dọn token hết hạn", (sp, ct) => ProcessTokenCleanupAsync(sp.GetRequiredService<IApplicationDbContext>(), ct), stoppingToken);

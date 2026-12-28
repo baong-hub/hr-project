@@ -45,6 +45,7 @@ public static class DependencyInjection
         services.AddHostedService<HR.Infrastructure.Services.QueuedEmailSenderService>();
         services.AddScoped<IInterviewReminderService, HR.Infrastructure.Services.InterviewReminderService>();
         services.AddScoped<IJobExpiryService, HR.Infrastructure.Services.JobExpiryService>();
+        services.AddScoped<IJobOfferExpiryService, HR.Infrastructure.Services.JobOfferExpiryService>();
         services.AddScoped<IZaloZnsService, HR.Infrastructure.Services.ZaloZnsService>();
         services.AddScoped<IFraudScannerService, HR.Infrastructure.Services.FraudScannerService>();
         services.AddScoped<IAiService, HR.Infrastructure.Services.GeminiAiService>();

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using HR.Application.Common.Interfaces;
@@ -15,7 +16,8 @@ namespace HR.Application.Applications.Commands.SubmitApplication;
 public class SubmitApplicationHandler(
     IApplicationDbContext context,
     ICurrentUserService currentUserService,
-    IMediator mediator)
+    IMediator mediator,
+    INotificationSender notificationSender)
     : IRequestHandler<SubmitApplicationCommand, ApiResponse<ApplicationDto>>
 {
     public async Task<ApiResponse<ApplicationDto>> Handle(SubmitApplicationCommand request, CancellationToken cancellationToken)
@@ -101,6 +103,30 @@ public class SubmitApplicationHandler(
             }
             throw;
         }
+
+        // Báo cho nhà tuyển dụng đăng tin có hồ sơ mới (lỗi gửi thông báo không làm hỏng việc nộp đơn)
+        try
+        {
+            var employerUserId = await context.Employers
+                .Where(e => e.Id == job.EmployerId)
+                .Select(e => (int?)e.UserId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (employerUserId.HasValue && employerUserId.Value != userId)
+            {
+                var candidateName = !string.IsNullOrWhiteSpace(candidate.FullName)
+                    ? candidate.FullName
+                    : await context.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstOrDefaultAsync(cancellationToken);
+                if (string.IsNullOrWhiteSpace(candidateName)) candidateName = "Một ứng viên";
+                await notificationSender.SendNotificationAsync(
+                    employerUserId.Value,
+                    "Hồ sơ ứng tuyển mới",
+                    $"{candidateName} vừa nộp hồ sơ ứng tuyển vị trí {job.Title}.",
+                    NotificationType.APPLICATION_STATUS,
+                    "/employer/applications",
+                    cancellationToken);
+            }
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { }
 
         // [ONLINE ASSESSMENT]: Nếu Job có đề thi và cấu hình AutoInviteOnApply -> Tự động mời làm bài test ngay
         try

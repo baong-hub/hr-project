@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,6 +19,11 @@ namespace HR.UnitTests.Authentication.Commands;
 public class RegisterTests : IDisposable
 {
     private readonly ApplicationDbContext _context;
+    private readonly IBackgroundEmailQueue _emailQueue = Substitute.For<IBackgroundEmailQueue>();
+    private readonly Microsoft.Extensions.Configuration.IConfiguration _config =
+        new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?> { ["Frontend:BaseUrl"] = "https://hr.test" })
+            .Build();
     private readonly IPasswordHasher _passwordHasher;
     private readonly RegisterCandidateHandler _candidateHandler;
     private readonly RegisterEmployerHandler _employerHandler;
@@ -32,8 +38,8 @@ public class RegisterTests : IDisposable
         _passwordHasher = Substitute.For<IPasswordHasher>();
         _passwordHasher.Hash(Arg.Any<string>()).Returns("hashed_password");
 
-        _candidateHandler = new RegisterCandidateHandler(_context, _passwordHasher);
-        _employerHandler = new RegisterEmployerHandler(_context, _passwordHasher);
+        _candidateHandler = new RegisterCandidateHandler(_context, _passwordHasher, _emailQueue, _config);
+        _employerHandler = new RegisterEmployerHandler(_context, _passwordHasher, _emailQueue, _config);
 
         // Seed default roles
         _context.Roles.AddRange(

@@ -7,6 +7,8 @@ using HR.Domain.Enums;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Exceptions;
 using HR.Application.Auth.Dtos;
+using HR.Application.Auth.Verification;
+using Microsoft.Extensions.Configuration;
 
 namespace HR.Application.Auth.Commands.RegisterCandidate;
 
@@ -14,9 +16,13 @@ public class RegisterCandidateHandler : IRequestHandler<RegisterCandidateCommand
 {
     private readonly IApplicationDbContext _context;
     private readonly IPasswordHasher _passwordHasher;
+    private readonly IBackgroundEmailQueue _emailQueue;
+    private readonly IConfiguration _configuration;
 
-    public RegisterCandidateHandler(IApplicationDbContext context, IPasswordHasher passwordHasher)
+    public RegisterCandidateHandler(IApplicationDbContext context, IPasswordHasher passwordHasher, IBackgroundEmailQueue emailQueue, IConfiguration configuration)
     {
+        _emailQueue = emailQueue;
+        _configuration = configuration;
         _context = context;
         _passwordHasher = passwordHasher;
     }
@@ -52,6 +58,8 @@ public class RegisterCandidateHandler : IRequestHandler<RegisterCandidateCommand
             Status = UserStatus.ACTIVE
         };
 
+        // Đăng ký bằng email/mật khẩu: cấp mã xác thực và gửi thư ngay sau khi lưu tài khoản
+        var verificationToken = EmailVerificationMailer.IssueToken(user);
         _context.Users.Add(user);
 
         var candidate = new Candidate
@@ -80,6 +88,8 @@ public class RegisterCandidateHandler : IRequestHandler<RegisterCandidateCommand
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await EmailVerificationMailer.QueueAsync(_emailQueue, _configuration, user, verificationToken, cancellationToken);
 
         return new UserDto
         {

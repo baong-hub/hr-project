@@ -156,7 +156,7 @@ public class InterviewCommandHandlersTests : IDisposable
 
     // ───────────── RespondInterview ─────────────
 
-    private RespondInterviewCommandHandler RespondHandler() => new(_context, _currentUser);
+    private RespondInterviewCommandHandler RespondHandler() => new(_context, _currentUser, _notificationSender);
 
     [Fact]
     public async Task Respond_KhiLichKhongTonTai_NemNotFound()
@@ -222,7 +222,7 @@ public class InterviewCommandHandlersTests : IDisposable
 
     // ───────────── UpdateInterviewStatus ─────────────
 
-    private UpdateInterviewStatusCommandHandler UpdateHandler() => new(_context, _currentUser);
+    private UpdateInterviewStatusCommandHandler UpdateHandler() => new(_context, _currentUser, _notificationSender);
 
     [Fact]
     public async Task UpdateStatus_KhiLichKhongTonTai_NemNotFound()

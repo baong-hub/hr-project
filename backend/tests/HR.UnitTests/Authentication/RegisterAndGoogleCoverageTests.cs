@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using System;
 using System.Linq;
 using System.Threading;
@@ -22,6 +23,11 @@ namespace HR.UnitTests.Authentication;
 public class RegisterAndGoogleCoverageTests : IDisposable
 {
     private readonly ApplicationDbContext _context;
+    private readonly IBackgroundEmailQueue _emailQueue = Substitute.For<IBackgroundEmailQueue>();
+    private readonly Microsoft.Extensions.Configuration.IConfiguration _config =
+        new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?> { ["Frontend:BaseUrl"] = "https://hr.test" })
+            .Build();
     private readonly IPasswordHasher _passwordHasher = Substitute.For<IPasswordHasher>();
 
     public RegisterAndGoogleCoverageTests()
@@ -56,7 +62,7 @@ public class RegisterAndGoogleCoverageTests : IDisposable
         _context.Roles.Add(new Role { Id = 1, Name = "CANDIDATE", RoleLevelId = 1 });
         await _context.SaveChangesAsync();
 
-        var act = () => new RegisterCandidateHandler(_context, _passwordHasher).Handle(CandidateCmd(), CancellationToken.None);
+        var act = () => new RegisterCandidateHandler(_context, _passwordHasher, _emailQueue, _config).Handle(CandidateCmd(), CancellationToken.None);
 
         (await act.Should().ThrowAsync<ConflictException>()).Which.Code.Should().Be("AUTH_EMAIL_ALREADY_EXISTS");
         (await _context.Users.CountAsync()).Should().Be(1);
@@ -68,7 +74,7 @@ public class RegisterAndGoogleCoverageTests : IDisposable
         _context.Roles.Add(new Role { Id = 1, Name = "EMPLOYER", RoleLevelId = 1 });
         await _context.SaveChangesAsync();
 
-        var act = () => new RegisterCandidateHandler(_context, _passwordHasher).Handle(CandidateCmd(), CancellationToken.None);
+        var act = () => new RegisterCandidateHandler(_context, _passwordHasher, _emailQueue, _config).Handle(CandidateCmd(), CancellationToken.None);
 
         (await act.Should().ThrowAsync<NotFoundException>()).Which.Code.Should().Be("ROLE_NOT_FOUND");
         (await _context.Users.CountAsync()).Should().Be(0);
@@ -88,7 +94,7 @@ public class RegisterAndGoogleCoverageTests : IDisposable
             new RolePermission { RoleId = 1, PermissionId = 2, DataScope = DataScope.ALL });
         await _context.SaveChangesAsync();
 
-        var dto = await new RegisterCandidateHandler(_context, _passwordHasher).Handle(CandidateCmd(), CancellationToken.None);
+        var dto = await new RegisterCandidateHandler(_context, _passwordHasher, _emailQueue, _config).Handle(CandidateCmd(), CancellationToken.None);
 
         dto.Email.Should().Be("newcandidate@example.com");
         dto.Role.Should().Be(roleName);
@@ -120,7 +126,7 @@ public class RegisterAndGoogleCoverageTests : IDisposable
         _context.Roles.Add(new Role { Id = 1, Name = "CANDIDATE", RoleLevelId = 1 });
         await _context.SaveChangesAsync();
 
-        var dto = await new RegisterCandidateHandler(_context, _passwordHasher).Handle(CandidateCmd(), CancellationToken.None);
+        var dto = await new RegisterCandidateHandler(_context, _passwordHasher, _emailQueue, _config).Handle(CandidateCmd(), CancellationToken.None);
 
         (await _context.Users.SingleAsync(u => u.Id == dto.Id)).SiteId.Should().Be(1);
         (await _context.UserPermissions.CountAsync()).Should().Be(0);
@@ -133,7 +139,7 @@ public class RegisterAndGoogleCoverageTests : IDisposable
         _context.Roles.Add(new Role { Id = 1, Name = "CANDIDATE", RoleLevelId = 1 });
         await _context.SaveChangesAsync();
 
-        await new RegisterCandidateHandler(_context, _passwordHasher)
+        await new RegisterCandidateHandler(_context, _passwordHasher, _emailQueue, _config)
             .Handle(new RegisterCandidateCommand("an@example.com", "Strong123", " 0901234567 ", "  An  "), CancellationToken.None);
 
         var user = await _context.Users.AsNoTracking().SingleAsync();
@@ -155,7 +161,7 @@ public class RegisterAndGoogleCoverageTests : IDisposable
         _context.Roles.Add(new Role { Id = 2, Name = "EMPLOYER", RoleLevelId = 1 });
         await _context.SaveChangesAsync();
 
-        var act = () => new RegisterEmployerHandler(_context, _passwordHasher).Handle(EmployerCmd(), CancellationToken.None);
+        var act = () => new RegisterEmployerHandler(_context, _passwordHasher, _emailQueue, _config).Handle(EmployerCmd(), CancellationToken.None);
 
         (await act.Should().ThrowAsync<ConflictException>()).Which.Code.Should().Be("AUTH_EMAIL_ALREADY_EXISTS");
         (await _context.Companies.CountAsync()).Should().Be(0);
@@ -167,7 +173,7 @@ public class RegisterAndGoogleCoverageTests : IDisposable
         _context.Roles.Add(new Role { Id = 1, Name = "CANDIDATE", RoleLevelId = 1 });
         await _context.SaveChangesAsync();
 
-        var act = () => new RegisterEmployerHandler(_context, _passwordHasher).Handle(EmployerCmd(), CancellationToken.None);
+        var act = () => new RegisterEmployerHandler(_context, _passwordHasher, _emailQueue, _config).Handle(EmployerCmd(), CancellationToken.None);
 
         (await act.Should().ThrowAsync<NotFoundException>()).Which.Code.Should().Be("ROLE_NOT_FOUND");
         (await _context.Companies.CountAsync()).Should().Be(0);
@@ -185,7 +191,7 @@ public class RegisterAndGoogleCoverageTests : IDisposable
             new RolePermission { RoleId = 2, PermissionId = 2, DataScope = DataScope.SITE });
         await _context.SaveChangesAsync();
 
-        var dto = await new RegisterEmployerHandler(_context, _passwordHasher).Handle(EmployerCmd(), CancellationToken.None);
+        var dto = await new RegisterEmployerHandler(_context, _passwordHasher, _emailQueue, _config).Handle(EmployerCmd(), CancellationToken.None);
 
         dto.Email.Should().Be("hr@fpt.com");
         dto.Role.Should().Be(roleName);
@@ -224,7 +230,7 @@ public class RegisterAndGoogleCoverageTests : IDisposable
         _context.Companies.Add(new Company { Id = 50, Code = "FPT", Name = "FPT Software", IsVerified = true, VerificationStatus = CompanyVerificationStatus.VERIFIED });
         await _context.SaveChangesAsync();
 
-        await new RegisterEmployerHandler(_context, _passwordHasher).Handle(EmployerCmd("FPT Software"), CancellationToken.None);
+        await new RegisterEmployerHandler(_context, _passwordHasher, _emailQueue, _config).Handle(EmployerCmd("FPT Software"), CancellationToken.None);
 
         var employer = await _context.Employers.SingleAsync();
         employer.CompanyId.Should().NotBe(50);

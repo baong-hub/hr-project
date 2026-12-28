@@ -28,6 +28,7 @@ public class HRBackgroundWorkerServiceTests : IDisposable
     private readonly DbContextOptions<ApplicationDbContext> _options = new DbContextOptionsBuilder<ApplicationDbContext>()
         .UseInMemoryDatabase($"HR_Worker_{Guid.NewGuid():N}").Options;
     private readonly IJobExpiryService _jobExpiry = Substitute.For<IJobExpiryService>();
+    private readonly IJobOfferExpiryService _offerExpiry = Substitute.For<IJobOfferExpiryService>();
     private readonly IInterviewReminderService _reminder = Substitute.For<IInterviewReminderService>();
     private readonly WorkerLogger _logger = new();
     private readonly ServiceProvider _provider;
@@ -37,6 +38,7 @@ public class HRBackgroundWorkerServiceTests : IDisposable
         var services = new ServiceCollection();
         services.AddScoped<IApplicationDbContext>(_ => new ApplicationDbContext(_options));
         services.AddSingleton(_jobExpiry);
+        services.AddSingleton(_offerExpiry);
         services.AddSingleton(_reminder);
         _provider = services.BuildServiceProvider();
     }
@@ -223,6 +225,7 @@ public class HRBackgroundWorkerServiceTests : IDisposable
         await run;
 
         await _jobExpiry.Received(1).CloseExpiredJobsAsync(Arg.Any<CancellationToken>());
+        await _offerExpiry.Received(1).ExpireOverdueOffersAsync(Arg.Any<CancellationToken>());
         await _reminder.Received(1).SendUpcomingInterviewRemindersAsync(Arg.Any<CancellationToken>());
         TokenExists(1).Should().BeFalse("bước dọn token vẫn chạy");
         using (var ctx = NewContext())

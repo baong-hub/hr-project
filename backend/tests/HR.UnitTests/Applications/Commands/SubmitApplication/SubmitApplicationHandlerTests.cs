@@ -32,7 +32,7 @@ public class SubmitApplicationHandlerTests : IDisposable
         _context = new ApplicationDbContext(options);
         _currentUserService = Substitute.For<ICurrentUserService>();
         _mediator = Substitute.For<IMediator>();
-        _handler = new SubmitApplicationHandler(_context, _currentUserService, _mediator);
+        _handler = new SubmitApplicationHandler(_context, _currentUserService, _mediator, Substitute.For<INotificationSender>());
     }
 
     public void Dispose()
@@ -87,7 +87,7 @@ public class SubmitApplicationHandlerTests : IDisposable
         var ctx = new RaceDbContext(options, insertCompetitor);
         var currentUser = Substitute.For<ICurrentUserService>();
         currentUser.UserId.Returns(1);
-        return (ctx, new SubmitApplicationHandler(ctx, currentUser, Substitute.For<IMediator>()));
+        return (ctx, new SubmitApplicationHandler(ctx, currentUser, Substitute.For<IMediator>(), Substitute.For<INotificationSender>()));
     }
 
     // APP-UT-009 [BUG-APP-01]

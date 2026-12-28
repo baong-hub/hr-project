@@ -60,6 +60,17 @@ public class ChangeJobStatusHandler : IRequestHandler<ChangeJobStatusCommand, bo
                 "Tin đã chỉnh sửa nội dung cần được Admin phê duyệt lại trước khi xuất bản.");
         }
 
+        // Doanh nghiệp bị Admin khóa: NTD không đăng / bật lại / gửi duyệt tin cho tới khi được mở khóa
+        if (!isAdmin && (newStatus == JobStatus.PUBLISHED || newStatus == JobStatus.PENDING_REVIEW))
+        {
+            var companySuspended = await _context.Companies.AnyAsync(
+                c => c.Id == job.CompanyId && c.VerificationStatus == CompanyVerificationStatus.SUSPENDED, cancellationToken);
+            if (companySuspended)
+            {
+                throw new ForbiddenException("COMPANY_SUSPENDED", "Doanh nghiệp đang bị khóa, không thể đăng hoặc bật lại tin tuyển dụng.");
+            }
+        }
+
         if (newStatus == JobStatus.PUBLISHED && job.ExpiredAt.Date < DateTime.Today)
         {
             throw new BadRequestException("JOB_ALREADY_EXPIRED", "Tin đã quá hạn nộp hồ sơ. Vui lòng cập nhật hạn nộp trước khi đăng lại.");

@@ -471,7 +471,7 @@ public class ApplicationCommandsCoverageTests : IDisposable
 
     // ===================== SubmitApplicationHandler =====================
 
-    private SubmitApplicationHandler SubmitHandler() => new(_context, _currentUser, _mediator);
+    private SubmitApplicationHandler SubmitHandler() => new(_context, _currentUser, _mediator, Substitute.For<INotificationSender>());
 
     /// <summary>Dữ liệu nộp đơn: tin đang tuyển của công ty A và CV của ứng viên, chưa có đơn nào.</summary>
     private void SeedForSubmit(bool seedCandidate = true, bool seedCompany = true, bool seedUser = true)

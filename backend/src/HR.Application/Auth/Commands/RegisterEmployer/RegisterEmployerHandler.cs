@@ -8,6 +8,8 @@ using HR.Domain.Enums;
 using HR.Application.Common.Interfaces;
 using HR.Application.Common.Exceptions;
 using HR.Application.Auth.Dtos;
+using HR.Application.Auth.Verification;
+using Microsoft.Extensions.Configuration;
 
 namespace HR.Application.Auth.Commands.RegisterEmployer;
 
@@ -15,9 +17,13 @@ public class RegisterEmployerHandler : IRequestHandler<RegisterEmployerCommand, 
 {
     private readonly IApplicationDbContext _context;
     private readonly IPasswordHasher _passwordHasher;
+    private readonly IBackgroundEmailQueue _emailQueue;
+    private readonly IConfiguration _configuration;
 
-    public RegisterEmployerHandler(IApplicationDbContext context, IPasswordHasher passwordHasher)
+    public RegisterEmployerHandler(IApplicationDbContext context, IPasswordHasher passwordHasher, IBackgroundEmailQueue emailQueue, IConfiguration configuration)
     {
+        _emailQueue = emailQueue;
+        _configuration = configuration;
         _context = context;
         _passwordHasher = passwordHasher;
     }
@@ -70,6 +76,8 @@ public class RegisterEmployerHandler : IRequestHandler<RegisterEmployerCommand, 
             Status = UserStatus.PENDING_APPROVAL
         };
 
+        // Đăng ký bằng email/mật khẩu: cấp mã xác thực và gửi thư ngay sau khi lưu tài khoản
+        var verificationToken = EmailVerificationMailer.IssueToken(user);
         _context.Users.Add(user);
 
         var employer = new Employer
@@ -100,6 +108,8 @@ public class RegisterEmployerHandler : IRequestHandler<RegisterEmployerCommand, 
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await EmailVerificationMailer.QueueAsync(_emailQueue, _configuration, user, verificationToken, cancellationToken);
 
         return new UserDto
         {
