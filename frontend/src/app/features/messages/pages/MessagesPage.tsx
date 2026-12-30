@@ -134,7 +134,8 @@ export const MessagesPage: React.FC = () => {
 
       if (res.data?.success && res.data.data) {
         const newMsg: ChatMessageItem = res.data.data;
-        setMessages(prev => [...prev, newMsg]);
+        // SignalR có thể đẩy chính tin này về trước khi API trả lời: bỏ qua nếu đã có (tránh hiện 2 lần)
+        setMessages(prev => (prev.some(m => m.id === newMsg.id) ? prev : [...prev, newMsg]));
         setTimeout(scrollToBottom, 50);
 
         // Update sidebar last message preview
