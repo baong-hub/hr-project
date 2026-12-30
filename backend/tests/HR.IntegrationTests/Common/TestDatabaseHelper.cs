@@ -70,6 +70,14 @@ public static class TestDatabaseHelper
             scope.ServiceProvider.GetRequiredService<IHostEnvironment>());
     }
 
+    private static bool IsBrokenPooledConnection(Exception? ex)
+    {
+        for (; ex != null; ex = ex.InnerException)
+            if (ex is MySqlConnector.MySqlProtocolException or System.IO.IOException or System.IO.EndOfStreamException)
+                return true;
+        return false;
+    }
+
     private static async Task EnsureRoleAsync(ApplicationDbContext db, string name, int level)
     {
         if (await db.Roles.AnyAsync(r => r.Name == name)) return;
@@ -93,7 +101,18 @@ public static class TestDatabaseHelper
             .Select(t => $"DELETE FROM `{t}`;");
 
         var sql = "SET FOREIGN_KEY_CHECKS = 0;\n" + string.Join("\n", tables) + "\nSET FOREIGN_KEY_CHECKS = 1;";
-        await db.Database.ExecuteSqlRawAsync(sql);
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(sql);
+        }
+        catch (Exception ex) when (IsBrokenPooledConnection(ex))
+        {
+            // Một test trước có thể bỏ dở truy vấn, để lại kết nối hỏng trong pool; khi lấy lại kết nối đó
+            // MySqlConnector báo "Packet received out-of-order". Xóa pool rồi chạy lại (lệnh DELETE chạy lại an toàn).
+            await db.Database.CloseConnectionAsync();
+            await MySqlConnector.MySqlConnection.ClearAllPoolsAsync();
+            await db.Database.ExecuteSqlRawAsync(sql);
+        }
 
         db.Companies.Add(new Company
         {
